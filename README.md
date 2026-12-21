@@ -50,3 +50,10 @@ Generated items such as `firmware/`, `hfs.main`, `hfs.sec`, `.cache/`, QEMU buil
 `./aio.sh cleanup` or `./bin/cleanup-ios12-vm.sh` previews cleanup. Stop QEMU and unmount both HFS+ disks before applying it with `./aio.sh cleanup-apply` or `./bin/cleanup-ios12-vm.sh --apply`. The script preserves the IPSW, source trees, project scripts, docs, and `.tools/ldid`.
 
 If generated Python bytecode is owned by another account, cleanup retries removing only those `__pycache__` directories with `sudo`.
+
+## License
+
+Original 12*86 code is licensed under MPL-2.0.
+See [LICENSE](LICENSE).
+
+Third-party components retain their respective licenses.
