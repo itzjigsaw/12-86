@@ -79,9 +79,9 @@ Linux HFS+ cannot store the Apple `com.apple.decmpfs` extended attributes shown 
 
 If patching reports that a disk mounted read-only, stop. The patch script checks mount options before editing. Ensure QEMU is stopped, run the HFS+ preen/check step, then rerun patching. Do not try to chmod the read-only mount or continue writes.
 
-## AUR ldid fails to compile with OpenSSL
+## Project-local ldid is missing
 
-The host's AUR `ldid` source failed with incomplete OpenSSL ASN.1 types and const-correctness errors under OpenSSL 4.1. The project-local `.tools/ldid` was used instead and is intentionally preserved by cleanup. The tunnel prep script expects that executable.
+The download and tunnel preparation scripts fetch the pinned Procursus x86-64 Linux release into `.tools/ldid` and verify its SHA-256 checksum. If that fails, check that `curl` and `sha256sum` are installed and GitHub is reachable, then retry with `./aio.sh download` or `./aio.sh tunnel`. The downloaded executable is ignored by Git and preserved by cleanup.
 
 ## QEMU binary or VM preparation files missing
 

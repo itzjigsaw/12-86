@@ -10,7 +10,7 @@
 
 # Downloaded helpers and local signing binary
 /.cache/
-/.tools/ldid
+/.tools/
 
 # Third-party source checkouts; project-specific QEMU changes live in patches/
 /xnu-qemu-arm64-master/

@@ -44,12 +44,9 @@ if pgrep -f '[q]emu-system-aarch64.*iPhone6splus-n66-s8000' >/dev/null; then
   die "Stop the iOS QEMU VM before patching hfs.main."
 fi
 
-if [[ -x "$ROOT/.tools/ldid" ]]; then
-  LDID_BIN="$ROOT/.tools/ldid"
-else
-  LDID_BIN="$(command -v ldid || true)"
-fi
-[[ -n "$LDID_BIN" ]] || die "ldid is missing. Use the project-local OpenSSL 3 build in .tools/ldid."
+"$ROOT/bin/prepare-ldid.sh"
+LDID_BIN="$ROOT/.tools/ldid"
+[[ -x "$LDID_BIN" ]] || die "Project-local ldid is missing; run ./bin/prepare-ldid.sh."
 
 say "Verifying the guide's iOS userland tools"
 "$ROOT/bin/prepare-iosbinpack.sh"

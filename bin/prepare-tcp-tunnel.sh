@@ -17,6 +17,7 @@ for command_name in clang git; do
   command -v "$command_name" >/dev/null 2>&1 || die "Required command is missing: $command_name"
 done
 command -v ld64.lld >/dev/null 2>&1 || die "Install the LLVM lld package; ld64.lld is needed to link the iOS tunnel on Linux."
+"$ROOT/bin/prepare-ldid.sh"
 [[ -x "$LDID" ]] || die "The project-local ldid signer is missing: $LDID"
 [[ -d "$TUNNEL_DIR/src" && -d "$QEMU_DIR/include" ]] || die "The Aleph TCP tunnel or QEMU source tree is missing."
 

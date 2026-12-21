@@ -12,7 +12,7 @@ The full setup needs:
 - `aarch64-none-elf-gcc` and `aarch64-none-elf-objcopy` for the Aleph block-device driver.
 - `apfs-fuse`, `hfsprogs` (`mkfs.hfsplus`, `fsck.hfsplus`), Linux HFS+ support, and `rsync` for disk preparation.
 - `clang`, `ld64.lld`, `git`, and `dropbearkey` for the guest TCP tunnel and SSH host key.
-- The project-local `.tools/ldid` signer. The system AUR ldid source failed to compile against OpenSSL 4.1 on this host.
+- `curl` and `sha256sum` to download and verify the pinned project-local `.tools/ldid` signer.
 
 On Arch Linux, these package names are used by the current setup:
 
@@ -51,7 +51,7 @@ The root Git repository intentionally excludes the IPSW and the large upstream Q
 - Aleph QEMU tools: `92fd8db223d48b57724605b1cb5d6d691f10d69d`
 - Apple XNU: tag `xnu-4903.221.2`
 
-The downloader performs these steps automatically. Run it directly to create `downloads/`, fetch a missing IPSW, and restore absent source trees:
+The downloader performs these steps automatically, including downloading the pinned Procursus `ldid` x86-64 Linux release into `.tools/ldid` when it is missing. Run it directly to create `downloads/`, fetch a missing IPSW, restore absent source trees, and prepare the signing helper:
 
 ```sh
 ./aio.sh download
@@ -135,7 +135,7 @@ Firmware extraction is also performed by `bin/prepare-ios12-vm.sh` when required
 
 This prepares the iOS userland archive and TCP tunnel, checks or clones XNU tag `xnu-4903.221.2`, generates `symbols.nm`, builds the Aleph block driver, copies the iOS system into HFS+, creates the data disk, installs launchd jobs, removes the SEP-dependent keybag daemon job, and patches launchd. The output disks are `hfs.main` and `hfs.sec`.
 
-The iOS userland archive is downloaded from a pinned Git commit and checked against a Git blob hash. The tunnel uses the iOS 12.1.2 SDK from a pinned repository commit. The generated tunnel and Dropbear host key are stored under `.cache/`, then copied into the guest disks.
+The iOS userland archive is downloaded from a pinned Git commit and checked against a Git blob hash. The tunnel uses the iOS 12.1.2 SDK from a pinned repository commit. The generated tunnel and Dropbear host key are stored under `.cache/`, then copied into the guest disks. `prepare-tcp-tunnel.sh` also downloads and verifies `.tools/ldid` when run separately.
 
 The driver build performed by the script is equivalent to:
 

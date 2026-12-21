@@ -77,12 +77,9 @@ fi
 for command_name in aarch64-none-elf-gcc aarch64-none-elf-objcopy apfs-fuse mkfs.hfsplus llvm-nm rsync qemu-img; do
   command -v "$command_name" >/dev/null 2>&1 || die "Required command is still missing after package installation: $command_name"
 done
-if [[ -x "$ROOT/.tools/ldid" ]]; then
-  LDID_BIN="$ROOT/.tools/ldid"
-else
-  LDID_BIN="$(command -v ldid || true)"
-fi
-[[ -n "$LDID_BIN" ]] || die "ldid is missing. The AUR build fails with OpenSSL 4; use the project-local OpenSSL 3 build in .tools/ldid."
+"$ROOT/bin/prepare-ldid.sh"
+LDID_BIN="$ROOT/.tools/ldid"
+[[ -x "$LDID_BIN" ]] || die "Project-local ldid is missing; run ./bin/prepare-ldid.sh."
 
 say "Preparing iOS 12.1 firmware files"
 if [[ ! -s "$FW/kernelcache.release.n66.out" || ! -s "$FW/DeviceTree.n66ap.im4p.out" || ! -s "$FW/048-31952-103.raw" ]]; then

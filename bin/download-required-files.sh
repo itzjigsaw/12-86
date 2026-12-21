@@ -30,6 +30,9 @@ trap cleanup EXIT
 [[ "$EUID" -ne 0 ]] || die "Run this script as your normal user."
 mkdir -p "$DOWNLOADS"
 
+printf '==> Ensuring the project-local code-signing helper is available\n'
+"$ROOT/bin/prepare-ldid.sh"
+
 IPSW_PATH="$DOWNLOADS/$IPSW_NAME"
 LEGACY_IPSW="$ROOT/$IPSW_NAME"
 if [[ ! -s "$IPSW_PATH" && -s "$LEGACY_IPSW" ]]; then

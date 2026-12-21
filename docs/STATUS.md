@@ -1,6 +1,6 @@
 # Current status
 
-Snapshot date: 2026-12-20.
+Snapshot date: 2026-12-21.
 
 ## Working observations
 
@@ -26,7 +26,7 @@ Snapshot date: 2026-12-20.
 - rsync previously printed repeated failures setting `com.apple.decmpfs` xattrs on HFS+. The current scripts do not request xattr copying because Linux HFS+ does not support those Apple attributes.
 - A previous patch attempt tried to chmod `/private/var/tmp` while the HFS+ data disk was read-only. The patch script now verifies read/write mount options before changing disk contents.
 - launchd has logged missing working-directory errors and respawning jobs. The current preparation adds early fallback directories on the system disk and directories on the data disk, but these changes have not eliminated all boot-time launchd errors.
-- The system AUR `ldid` source failed against OpenSSL 4.1. The project-local signer at `.tools/ldid` is retained for tunnel preparation.
+- The project-local `ldid` is fetched from the pinned Procursus x86-64 Linux release and checksum-verified automatically by setup scripts.
 
 ## Latest file organization
 

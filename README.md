@@ -41,7 +41,7 @@ For exact package names and manual build steps, read [BUILD](docs/BUILD.md). For
 - `xnu-qemu-arm64-master/`: Aleph QEMU source; local Linux socket compatibility changes are versioned in `patches/`.
 - `xnu-qemu-arm64-tools-master/`: Aleph driver, tunnel, and helper source.
 - `darwin-xnu/`: XNU source at `xnu-4903.221.2`, used to build the Aleph block driver.
-- `.tools/ldid`: local code-signing helper retained because the host AUR ldid build failed with OpenSSL 4.1.
+- `.tools/ldid`: pinned x86-64 Linux code-signing helper downloaded automatically from the Procursus release and checksum-verified.
 
 Generated items such as `firmware/`, `hfs.main`, `hfs.sec`, `.cache/`, QEMU build output, and the compiled driver can be recreated. Third-party source trees and the IPSW are excluded from Git; their pinned source revisions and the QEMU patch are documented in [BUILD](docs/BUILD.md).
 
