@@ -1,0 +1,394 @@
+--- a/hw/arm/guest-socket.c
++++ b/hw/arm/guest-socket.c
+@@ -29,6 +29,65 @@
+ 
+ #define SOCKET_TIMEOUT_USECS (10)
+ 
++/* iOS uses Darwin's sockaddr_in layout (sin_len, then 8-bit sin_family),
++ * while a Linux QEMU host uses the BSD-derived layout with a 16-bit family
++ * at offset zero. The guest service copies socket addresses across the VM
++ * boundary, so translate them instead of passing the guest bytes directly.
++ */
++typedef struct {
++    uint8_t sin_len;
++    uint8_t sin_family;
++    uint16_t sin_port;
++    struct in_addr sin_addr;
++    uint8_t sin_zero[8];
++} qc_guest_sockaddr_in_t;
++
++static int qc_read_guest_sockaddr_in(CPUState *cpu, struct sockaddr *g_addr,
++                                     socklen_t g_addrlen,
++                                     struct sockaddr_in *host_addr)
++{
++    qc_guest_sockaddr_in_t guest_addr = { 0 };
++
++    if (!g_addr || g_addrlen < sizeof(guest_addr)) {
++        guest_svcs_errno = qc_host_errno_to_guest(EINVAL);
++        return -1;
++    }
++
++    cpu_memory_rw_debug(cpu, (target_ulong)g_addr, (uint8_t *)&guest_addr,
++                        sizeof(guest_addr), 0);
++    if (guest_addr.sin_family != AF_INET) {
++        guest_svcs_errno = qc_host_errno_to_guest(EAFNOSUPPORT);
++        return -1;
++    }
++
++    memset(host_addr, 0, sizeof(*host_addr));
++#ifdef __APPLE__
++    host_addr->sin_len = sizeof(*host_addr);
++#endif
++    host_addr->sin_family = guest_addr.sin_family;
++    host_addr->sin_port = guest_addr.sin_port;
++    host_addr->sin_addr = guest_addr.sin_addr;
++    memcpy(host_addr->sin_zero, guest_addr.sin_zero,
++           sizeof(host_addr->sin_zero));
++    return 0;
++}
++
++static void qc_write_guest_sockaddr_in(CPUState *cpu, target_ulong g_addr,
++                                       const struct sockaddr_in *host_addr)
++{
++    qc_guest_sockaddr_in_t guest_addr = {
++        .sin_len = sizeof(guest_addr),
++        .sin_family = host_addr->sin_family,
++        .sin_port = host_addr->sin_port,
++        .sin_addr = host_addr->sin_addr,
++    };
++
++    memcpy(guest_addr.sin_zero, host_addr->sin_zero,
++           sizeof(guest_addr.sin_zero));
++    cpu_memory_rw_debug(cpu, g_addr, (uint8_t *)&guest_addr,
++                        sizeof(guest_addr), 1);
++}
++
+ static int32_t find_free_socket(void) {
+     for (int i = 0; i < MAX_FD_COUNT; ++i) {
+         if (-1 == guest_svcs_fds[i]) {
+@@ -36,7 +95,7 @@
+         }
+     }
+ 
+-    guest_svcs_errno = ENOMEM;
++    guest_svcs_errno = qc_host_errno_to_guest(EMFILE);
+     return -1;
+ }
+ 
+@@ -46,10 +105,10 @@
+     int retval = find_free_socket();
+ 
+     if (retval < 0) {
+-        guest_svcs_errno = ENOTSOCK;
++        return -1;
+     } else if ((guest_svcs_fds[retval] = socket(domain, type, protocol)) < 0) {
+         retval = -1;
+-        guest_svcs_errno = errno;
++        guest_svcs_errno = qc_host_errno_to_guest(errno);
+     }
+ 
+     return retval;
+@@ -58,8 +117,9 @@
+ int32_t qc_handle_accept(CPUState *cpu, int32_t sckt, struct sockaddr *g_addr,
+                          socklen_t *g_addrlen)
+ {
+-    struct sockaddr_in addr;
+-    socklen_t addrlen;
++    struct sockaddr_in addr = { 0 };
++    socklen_t addrlen = sizeof(addr);
++    int listener_flags;
+ 
+     VERIFY_FD(sckt);
+ 
+@@ -67,17 +127,51 @@
+ 
+     // TODO: timeout
+     if (retval < 0) {
+-        guest_svcs_errno = ENOTSOCK;
+-    } else if ((guest_svcs_fds[retval] = accept(guest_svcs_fds[sckt],
+-                                         (struct sockaddr *) &addr,
+-                                         &addrlen)) < 0) {
++        return -1;
++    } else if (g_addr && !g_addrlen) {
++        guest_svcs_errno = qc_host_errno_to_guest(EINVAL);
+         retval = -1;
+-        guest_svcs_errno = errno;
+     } else {
+-        cpu_memory_rw_debug(cpu, (target_ulong) g_addr, (uint8_t*) &addr,
+-                            sizeof(addr), 1);
+-        cpu_memory_rw_debug(cpu, (target_ulong) g_addrlen,
+-                            (uint8_t*) &addrlen, sizeof(addrlen), 1);
++        int accepted_fd = accept(guest_svcs_fds[sckt],
++                                 g_addr ? (struct sockaddr *)&addr : NULL,
++                                 g_addr ? &addrlen : NULL);
++
++        if (accepted_fd < 0) {
++            retval = -1;
++            guest_svcs_errno = qc_host_errno_to_guest(errno);
++        } else {
++            listener_flags = fcntl(guest_svcs_fds[sckt], F_GETFL);
++            if (listener_flags < 0) {
++                int saved_errno = errno;
++                close(accepted_fd);
++                retval = -1;
++                guest_svcs_errno = qc_host_errno_to_guest(saved_errno);
++            } else if (listener_flags & O_NONBLOCK) {
++                int accepted_flags = fcntl(accepted_fd, F_GETFL);
++                if (accepted_flags < 0 ||
++                    fcntl(accepted_fd, F_SETFL,
++                          accepted_flags | O_NONBLOCK) < 0) {
++                    int saved_errno = errno;
++                    close(accepted_fd);
++                    retval = -1;
++                    guest_svcs_errno = qc_host_errno_to_guest(saved_errno);
++                }
++            }
++
++            if (retval >= 0) {
++                /* Match Darwin's inherited nonblocking listener state. Linux
++                 * accept() does not copy O_NONBLOCK to the accepted socket.
++                 */
++                guest_svcs_fds[retval] = accepted_fd;
++                if (g_addr) {
++                    socklen_t guest_addrlen = sizeof(qc_guest_sockaddr_in_t);
++                    qc_write_guest_sockaddr_in(cpu, (target_ulong)g_addr, &addr);
++                    cpu_memory_rw_debug(cpu, (target_ulong)g_addrlen,
++                                        (uint8_t *)&guest_addrlen,
++                                        sizeof(guest_addrlen), 1);
++                }
++            }
++        }
+     }
+ 
+     return retval;
+@@ -92,19 +186,14 @@
+ 
+     int retval = 0;
+ 
+-    if (addrlen > sizeof(addr)) {
+-        guest_svcs_errno = ENOMEM;
+-    } else {
+-        cpu_memory_rw_debug(cpu, (target_ulong) g_addr, (uint8_t*) &addr,
+-                            sizeof(addr), 0);
+-
+-        if ((retval = bind(guest_svcs_fds[sckt], (struct sockaddr *) &addr,
+-                           addrlen)) < 0) {
+-            guest_svcs_errno = errno;
+-        } else {
+-            cpu_memory_rw_debug(cpu, (target_ulong) g_addr, (uint8_t*) &addr,
+-                                sizeof(addr), 1);
+-        }
++    if (qc_read_guest_sockaddr_in(cpu, g_addr, addrlen, &addr) < 0) {
++        return -1;
++    }
++
++    retval = bind(guest_svcs_fds[sckt], (struct sockaddr *)&addr,
++                  sizeof(addr));
++    if (retval < 0) {
++        guest_svcs_errno = qc_host_errno_to_guest(errno);
+     }
+ 
+     return retval;
+@@ -119,19 +208,14 @@
+ 
+     int retval = 0;
+ 
+-    if (addrlen > sizeof(addr)) {
+-        guest_svcs_errno = ENOMEM;
+-    } else {
+-        cpu_memory_rw_debug(cpu, (target_ulong) g_addr, (uint8_t*) &addr,
+-                            sizeof(addr), 0);
+-
+-        if ((retval = connect(guest_svcs_fds[sckt], (struct sockaddr *) &addr,
+-                            addrlen)) < 0) {
+-            guest_svcs_errno = errno;
+-        } else {
+-            cpu_memory_rw_debug(cpu, (target_ulong) g_addr, (uint8_t*) &addr,
+-                                sizeof(addr), 1);
+-        }
++    if (qc_read_guest_sockaddr_in(cpu, g_addr, addrlen, &addr) < 0) {
++        return -1;
++    }
++
++    retval = connect(guest_svcs_fds[sckt], (struct sockaddr *)&addr,
++                     sizeof(addr));
++    if (retval < 0) {
++        guest_svcs_errno = qc_host_errno_to_guest(errno);
+     }
+ 
+     return retval;
+@@ -144,7 +228,7 @@
+     int retval = 0;
+ 
+     if ((retval = listen(guest_svcs_fds[sckt], backlog)) < 0) {
+-        guest_svcs_errno = errno;
++        guest_svcs_errno = qc_host_errno_to_guest(errno);
+     }
+ 
+     return retval;
+@@ -160,9 +244,9 @@
+ 
+     // TODO: timeout
+     if (length > MAX_BUF_SIZE) {
+-        guest_svcs_errno = ENOMEM;
++        guest_svcs_errno = qc_host_errno_to_guest(ENOMEM);
+     } else if ((retval = recv(guest_svcs_fds[sckt], buffer, length, flags)) <= 0) {
+-        guest_svcs_errno = errno;
++        guest_svcs_errno = qc_host_errno_to_guest(errno);
+     } else {
+         cpu_memory_rw_debug(cpu, (target_ulong) g_buffer, buffer, retval, 1);
+     }
+@@ -179,12 +263,12 @@
+     int retval = -1;
+ 
+     if (length > MAX_BUF_SIZE) {
+-        guest_svcs_errno = ENOMEM;
++        guest_svcs_errno = qc_host_errno_to_guest(ENOMEM);
+     } else {
+         cpu_memory_rw_debug(cpu, (target_ulong) g_buffer, buffer, length, 0);
+ 
+         if ((retval = send(guest_svcs_fds[sckt], buffer, length, flags)) < 0) {
+-            guest_svcs_errno = errno;
++            guest_svcs_errno = qc_host_errno_to_guest(errno);
+         }
+     }
+ 
+--- a/hw/arm/guest-fds.c
++++ b/hw/arm/guest-fds.c
+@@ -27,6 +27,8 @@
+ #include "hw/arm/guest-services/fds.h"
+ #include "cpu.h"
+ 
++#define QC_GUEST_O_NONBLOCK 0x0004 /* Darwin/iOS O_NONBLOCK */
++
+ int32_t guest_svcs_fds[MAX_FD_COUNT] = { [0 ... MAX_FD_COUNT-1] = -1 };
+ 
+ int32_t qc_handle_close(CPUState *cpu, int32_t fd)
+@@ -36,7 +38,7 @@
+     int retval = -1;
+ 
+     if ((retval = close(guest_svcs_fds[fd])) < 0) {
+-        guest_svcs_errno = errno;
++        guest_svcs_errno = qc_host_errno_to_guest(errno);
+     } else {
+         // TODO: should this be in the "else" clause, or performed regardless?
+         guest_svcs_fds[fd] = -1;
+@@ -52,7 +54,14 @@
+     int retval = -1;
+ 
+     if ((retval = fcntl(guest_svcs_fds[fd], F_GETFL)) < 0) {
+-        guest_svcs_errno = errno;
++        guest_svcs_errno = qc_host_errno_to_guest(errno);
++    } else {
++        /* F_GETFL exposes host bits to the guest unless translated. */
++        int host_flags = retval;
++        retval &= ~O_NONBLOCK;
++        if (host_flags & O_NONBLOCK) {
++            retval |= QC_GUEST_O_NONBLOCK;
++        }
+     }
+ 
+     return retval;
+@@ -64,8 +73,13 @@
+ 
+     int retval = -1;
+ 
+-    if ((retval = fcntl(guest_svcs_fds[fd], F_SETFL, flags)) < 0) {
+-        guest_svcs_errno = errno;
++    int host_flags = flags & ~QC_GUEST_O_NONBLOCK;
++    if (flags & QC_GUEST_O_NONBLOCK) {
++        host_flags |= O_NONBLOCK;
++    }
++
++    if ((retval = fcntl(guest_svcs_fds[fd], F_SETFL, host_flags)) < 0) {
++        guest_svcs_errno = qc_host_errno_to_guest(errno);
+     }
+ 
+     return retval;
+--- a/hw/arm/guest-services.c
++++ b/hw/arm/guest-services.c
+@@ -37,6 +37,65 @@
+ #include "hw/arm/xnu_trampoline_hook.h"
+ 
+ int32_t guest_svcs_errno = 0;
++
++/* The guest is Darwin, but QEMU's socket syscalls run on the host. Linux's
++ * errno values diverge from Darwin's starting at EAGAIN, so never return a
++ * Linux socket error number directly to an iOS process.
++ */
++int32_t qc_host_errno_to_guest(int host_errno)
++{
++#ifdef __linux__
++    switch (host_errno) {
++    case EAGAIN:          return 35; /* Darwin EAGAIN */
++    case EINPROGRESS:     return 36;
++    case EALREADY:        return 37;
++    case ENOTSOCK:        return 38;
++    case EDESTADDRREQ:    return 39;
++    case EMSGSIZE:        return 40;
++    case EPROTOTYPE:      return 41;
++    case ENOPROTOOPT:     return 42;
++    case EPROTONOSUPPORT: return 43;
++    case ESOCKTNOSUPPORT: return 44;
++    case EOPNOTSUPP:      return 45;
++    case EPFNOSUPPORT:    return 46;
++    case EAFNOSUPPORT:    return 47;
++    case EADDRINUSE:      return 48;
++    case EADDRNOTAVAIL:   return 49;
++    case ENETDOWN:        return 50;
++    case ENETUNREACH:     return 51;
++    case ENETRESET:       return 52;
++    case ECONNABORTED:    return 53;
++    case ECONNRESET:      return 54;
++    case ENOBUFS:         return 55;
++    case EISCONN:         return 56;
++    case ENOTCONN:        return 57;
++    case ESHUTDOWN:       return 58;
++    case ETOOMANYREFS:    return 59;
++    case ETIMEDOUT:       return 60;
++    case ECONNREFUSED:    return 61;
++    case ELOOP:           return 62;
++    case ENAMETOOLONG:    return 63;
++    case EHOSTDOWN:       return 64;
++    case EHOSTUNREACH:    return 65;
++    case ENOTEMPTY:       return 66;
++    case EUSERS:          return 68;
++    case EDQUOT:          return 69;
++    case ESTALE:          return 70;
++    case EREMOTE:         return 71;
++    case ENOLCK:          return 77;
++    case ENOSYS:          return 78;
++    case EOVERFLOW:       return 84;
++    case ECANCELED:       return 89;
++    case EIDRM:           return 90;
++    case ENOMSG:          return 91;
++    case EILSEQ:          return 92;
++    case ENODATA:         return 96;
++    default:              return host_errno;
++    }
++#else
++    return host_errno;
++#endif
++}
+ 
+ uint64_t qemu_call_status(CPUARMState *env, const ARMCPRegInfo *ri)
+ {
+--- a/include/hw/arm/guest-services/fds.h
++++ b/include/hw/arm/guest-services/fds.h
+@@ -37,11 +37,15 @@
+ #pragma GCC diagnostic push
+ #pragma GCC diagnostic ignored "-Wredundant-decls"
+ extern int32_t guest_svcs_errno;
++int32_t qc_host_errno_to_guest(int host_errno);
+ #pragma GCC diagnostic pop
+ extern int32_t guest_svcs_fds[MAX_FD_COUNT];
+ 
+ #define VERIFY_FD(s) \
+-    if ((s < 0) || (s >= MAX_FD_COUNT) || (-1 == guest_svcs_fds[s])) return -1;
++    if ((s < 0) || (s >= MAX_FD_COUNT) || (-1 == guest_svcs_fds[s])) { \
++        guest_svcs_errno = EBADF; \
++        return -1; \
++    }
+ 
+ typedef struct __attribute__((packed)) {
+     int32_t fd;

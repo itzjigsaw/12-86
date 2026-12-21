@@ -1,0 +1,23 @@
+# Original Apple firmware and generated guest disks
+*.ipsw
+/firmware/
+/hfs.main
+/hfs.sec
+/.hfs.main.prepare
+/.hfs.sec.prepare
+/symbols.nm
+
+# Downloaded helpers and local signing binary
+/.cache/
+/.tools/ldid
+
+# Third-party source checkouts; project-specific QEMU changes live in patches/
+/xnu-qemu-arm64-master/
+/xnu-qemu-arm64-tools-master/
+/darwin-xnu/
+/xnu-qemu-arm64-master.zip
+/xnu-qemu-arm64-tools-master.zip
+
+# Python bytecode
+__pycache__/
+*.py[cod]

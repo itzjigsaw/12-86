@@ -1,0 +1,47 @@
+# 12*86
+
+12*86 is an experimental project for booting iOS 12.1 on an x86-64 Linux computer. QEMU emulates the ARM64 iPhone 6s Plus board (n66ap, S8000) and boots Apple's iOS 12.1 build 16B92 from the matching IPSW.
+
+It is a real iOS guest running in QEMU's software emulator. It is not an x86 build of iOS or a complete emulation of iPhone hardware.
+
+## Current progress
+
+The guest has reached a root Bash shell and the text framebuffer. Some boots freeze before reaching the shell. SSH reaches the guest's old Dropbear server, then closes during key exchange before authentication. A usable SpringBoard is blocked by missing SEP, GPU, and touchscreen emulation.
+
+See [STATUS](docs/STATUS.md) for the exact current observations and [TODO](docs/TODO.md) for the next milestones.
+
+## Start here
+
+Run the interactive project menu:
+
+```sh
+./aio.sh
+```
+
+It can build QEMU, extract firmware, prepare the guest tools, prepare or patch the VM, verify mounted disks, run it, preview cleanup, or install everything. The full installation option builds QEMU and prepares the VM disks; it returns to the menu without launching the guest. The same actions are available as commands:
+
+```sh
+./aio.sh install     # build QEMU, then prepare firmware, guest tools, driver, and disks
+./aio.sh run         # start the VM
+./aio.sh cleanup     # preview generated files selected for removal
+./aio.sh cleanup-apply
+```
+
+For exact package names and manual build steps, read [BUILD](docs/BUILD.md). For the QEMU-to-iOS boot path, read [ARCHITECTURE](docs/ARCHITECTURE.md). Known failures and their diagnostic steps are in [TROUBLESHOOTING](docs/TROUBLESHOOTING.md).
+
+## Layout
+
+- `aio.sh`: root-level menu and command dispatcher.
+- `bin/`: project build, firmware, VM preparation, patching, verification, run, and cleanup scripts.
+- `docs/`: build instructions, architecture, current status, roadmap, and troubleshooting.
+- `iPhone_5.5_12.1_16B92_Restore.ipsw`: original firmware input. Cleanup preserves it.
+- `xnu-qemu-arm64-master/`: Aleph QEMU source; local Linux socket compatibility changes are versioned in `patches/`.
+- `xnu-qemu-arm64-tools-master/`: Aleph driver, tunnel, and helper source.
+- `darwin-xnu/`: XNU source at `xnu-4903.221.2`, used to build the Aleph block driver.
+- `.tools/ldid`: local code-signing helper retained because the host AUR ldid build failed with OpenSSL 4.1.
+
+Generated items such as `firmware/`, `hfs.main`, `hfs.sec`, `.cache/`, QEMU build output, and the compiled driver can be recreated. Third-party source trees and the IPSW are excluded from Git; their pinned source revisions and the QEMU patch are documented in [BUILD](docs/BUILD.md).
+
+## Cleanup
+
+`./aio.sh cleanup` or `./bin/cleanup-ios12-vm.sh` previews cleanup. Stop QEMU and unmount both HFS+ disks before applying it with `./aio.sh cleanup-apply` or `./bin/cleanup-ios12-vm.sh --apply`. The script preserves the IPSW, source trees, project scripts, docs, and `.tools/ldid`.
