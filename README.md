@@ -30,7 +30,7 @@ It can download missing inputs and sources, build QEMU, extract firmware, prepar
 ./aio.sh cleanup-apply
 ```
 
-For exact package names and manual build steps, read [BUILD](docs/BUILD.md). For the QEMU-to-iOS boot path, read [ARCHITECTURE](docs/ARCHITECTURE.md). Known failures and their diagnostic steps are in [TROUBLESHOOTING](docs/TROUBLESHOOTING.md).
+For exact package names and manual build steps, read [BUILD](docs/BUILD.md). For the QEMU-to-iOS boot path, read [ARCHITECTURE](docs/ARCHITECTURE.md). Known failures and their diagnostic steps are in [TROUBLESHOOTING](docs/TROUBLESHOOTING.md). The feasibility of emulating or working around the Secure Enclave Processor is analyzed in [SEP-FEASIBILITY](docs/SEP-FEASIBILITY.md).
 
 ## Layout
 
