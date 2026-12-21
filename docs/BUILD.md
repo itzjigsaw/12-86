@@ -188,3 +188,5 @@ Use `0` instead of `1` if the SSH/tunnel files were not installed. The verifier 
 ```
 
 Stop QEMU and ensure neither disk is mounted first. Cleanup preserves the IPSW, source trees and their local edits, all project scripts and documentation, and `.tools/ldid`. It removes generated firmware, VM disks, caches, QEMU build products, driver outputs, and project Python bytecode caches.
+
+If Python bytecode was created by a privileged run and is not removable by the normal user, cleanup retries only those generated cache directories with `sudo`.
