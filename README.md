@@ -4,6 +4,8 @@
 
 It is a real iOS guest running in QEMU's software emulator. It is not an x86 build of iOS or a complete emulation of iPhone hardware.
 
+(Fyi: Real human here uh this project is entirely vibecoded if you cant tell cuz im too lazy to learn how to do ts so anyways If you want you could make prs or issues for this and help me get springboard working or smt)
+
 ## Current progress
 
 The guest has reached a root Bash shell and the text framebuffer. Some boots freeze before reaching the shell. SSH reaches the guest's old Dropbear server, then closes during key exchange before authentication. A usable SpringBoard is blocked by missing SEP, GPU, and touchscreen emulation.
