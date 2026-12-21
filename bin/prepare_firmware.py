@@ -120,11 +120,17 @@ def main() -> int:
         "ipsw",
         nargs="?",
         type=Path,
-        default=ROOT / IPSW_NAME,
-        help=f"IPSW path (default: {IPSW_NAME} in this directory)",
+        default=None,
+        help=f"IPSW path (default: downloads/{IPSW_NAME}; downloaded if missing)",
     )
     args = parser.parse_args()
-    ipsw = args.ipsw.expanduser().resolve()
+    if args.ipsw is None:
+        subprocess.run([str(ROOT / "bin" / "download-required-files.sh")], check=True)
+        ipsw = ROOT / "downloads" / IPSW_NAME
+    else:
+        ipsw = args.ipsw.expanduser().resolve()
+        if not TOOLS.is_dir():
+            subprocess.run([str(ROOT / "bin" / "download-required-files.sh")], check=True)
     if not ipsw.is_file():
         parser.error(f"IPSW not found: {ipsw}")
     if not TOOLS.is_dir():

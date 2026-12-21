@@ -35,7 +35,7 @@ From the project root:
 ./aio.sh install
 ```
 
-This runs the QEMU build followed by VM preparation. It does not boot the VM. When it finishes, start the guest with:
+This downloads missing inputs and pinned source trees, builds QEMU, and prepares the VM. It does not boot the VM. When it finishes, start the guest with:
 
 ```sh
 ./aio.sh run
@@ -51,7 +51,21 @@ The root Git repository intentionally excludes the IPSW and the large upstream Q
 - Aleph QEMU tools: `92fd8db223d48b57724605b1cb5d6d691f10d69d`
 - Apple XNU: tag `xnu-4903.221.2`
 
-If the source directories are absent, fetch these revisions and apply the tracked socket patch:
+The downloader performs these steps automatically. Run it directly to create `downloads/`, fetch a missing IPSW, and restore absent source trees:
+
+```sh
+./aio.sh download
+```
+
+The IPSW comes from the Apple URL supplied for this project:
+
+```text
+http://updates-http.cdn-apple.com/2018FallFCS/fullrestores/091-91479/964118EC-D4BE-11E8-BC75-A45C715A3354/iPhone_5.5_12.1_16B92_Restore.ipsw
+```
+
+It is stored at `downloads/iPhone_5.5_12.1_16B92_Restore.ipsw`. Interrupted transfers keep a `.part` file and resume on the next run. A legacy copy in the project root is moved into `downloads/`. Firmware extraction uses this location by default.
+
+For manual source restoration, fetch these revisions and apply the tracked socket patch:
 
 ```sh
 git clone https://github.com/alephsecurity/xnu-qemu-arm64.git xnu-qemu-arm64-master
@@ -67,7 +81,7 @@ git clone --depth 1 --branch xnu-4903.221.2 \
   https://github.com/apple/darwin-xnu.git darwin-xnu
 ```
 
-The current workspace already has these source directories. Do not clone over them. The QEMU patch is generated against the pinned Aleph QEMU revision above.
+The current workspace already has these source directories. The downloader preserves existing source trees and does not clone over them. The QEMU patch is generated against the pinned Aleph QEMU revision above.
 
 ## Individual commands
 
@@ -99,7 +113,7 @@ The QEMU source tree includes local edits in `hw/arm/guest-socket.c`, `hw/arm/gu
 
 ### Extract firmware
 
-The default input is the root-level `iPhone_5.5_12.1_16B92_Restore.ipsw`:
+The default input is `downloads/iPhone_5.5_12.1_16B92_Restore.ipsw`. If it is missing, the firmware script downloads it first:
 
 ```sh
 python3 bin/prepare_firmware.py

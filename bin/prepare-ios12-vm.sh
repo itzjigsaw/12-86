@@ -51,7 +51,8 @@ cleanup() {
 trap cleanup EXIT
 
 [[ "$EUID" -ne 0 ]] || die "Run this script as your normal user; it calls sudo only for package and disk operations."
-[[ -f "$ROOT/iPhone_5.5_12.1_16B92_Restore.ipsw" ]] || die "IPSW not found in $ROOT."
+"$ROOT/bin/download-required-files.sh"
+[[ -f "$ROOT/downloads/iPhone_5.5_12.1_16B92_Restore.ipsw" ]] || die "Required IPSW is missing from $ROOT/downloads."
 [[ -d "$TOOLS/aleph_bdev_drv" && -d "$QEMU_SRC" ]] || die "The Aleph source folders are missing from $ROOT."
 
 for path in "$HFS_MAIN" "$HFS_SEC" "$TMP_MAIN" "$TMP_SEC"; do

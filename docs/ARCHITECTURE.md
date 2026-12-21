@@ -18,7 +18,7 @@ The QEMU source has additional local changes in the guest socket and file descri
 
 ### Firmware inputs
 
-`bin/prepare_firmware.py` reads the root-level IPSW and extracts:
+`bin/prepare_firmware.py` reads the IPSW in `downloads/` and extracts:
 
 - `kernelcache.release.n66`, decoded and LZSS-decompressed as the boot kernel.
 - `DeviceTree.n66ap.im4p`, decoded as the board device tree.

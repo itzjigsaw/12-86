@@ -1,5 +1,6 @@
 # Original Apple firmware and generated guest disks
 *.ipsw
+/downloads/*.part
 /firmware/
 /hfs.main
 /hfs.sec

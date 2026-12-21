@@ -18,10 +18,11 @@ Run the interactive project menu:
 ./aio.sh
 ```
 
-It can build QEMU, extract firmware, prepare the guest tools, prepare or patch the VM, verify mounted disks, run it, preview cleanup, or install everything. The full installation option builds QEMU and prepares the VM disks; it returns to the menu without launching the guest. The same actions are available as commands:
+It can download missing inputs and sources, build QEMU, extract firmware, prepare the guest tools, prepare or patch the VM, verify mounted disks, run it, preview cleanup, or install everything. The full installation option downloads missing inputs, builds QEMU, and prepares the VM disks; it returns to the menu without launching the guest. The same actions are available as commands:
 
 ```sh
-./aio.sh install     # build QEMU, then prepare firmware, guest tools, driver, and disks
+./aio.sh install     # download missing inputs, build QEMU, then prepare the VM
+./aio.sh download    # fetch the IPSW and pinned source trees when absent
 ./aio.sh run         # start the VM
 ./aio.sh cleanup     # preview generated files selected for removal
 ./aio.sh cleanup-apply
@@ -34,7 +35,7 @@ For exact package names and manual build steps, read [BUILD](docs/BUILD.md). For
 - `aio.sh`: root-level menu and command dispatcher.
 - `bin/`: project build, firmware, VM preparation, patching, verification, run, and cleanup scripts.
 - `docs/`: build instructions, architecture, current status, roadmap, and troubleshooting.
-- `iPhone_5.5_12.1_16B92_Restore.ipsw`: original firmware input. Cleanup preserves it.
+- `downloads/iPhone_5.5_12.1_16B92_Restore.ipsw`: original firmware input. The downloader creates this folder and fetches the IPSW when missing. Cleanup preserves it.
 - `xnu-qemu-arm64-master/`: Aleph QEMU source; local Linux socket compatibility changes are versioned in `patches/`.
 - `xnu-qemu-arm64-tools-master/`: Aleph driver, tunnel, and helper source.
 - `darwin-xnu/`: XNU source at `xnu-4903.221.2`, used to build the Aleph block driver.

@@ -59,7 +59,7 @@ done
 if pgrep -f '[q]emu-system-aarch64.*iPhone6splus-n66-s8000' >/dev/null; then
   die "The 12*86 QEMU machine is running. Stop it from the QEMU monitor before cleanup."
 fi
-if pgrep -f '[p]repare-ios12-vm[.]sh|[p]atch-ios12-vm[.]sh|[b]uild-qemu[.]sh|[p]repare_firmware[.]py' >/dev/null; then
+if pgrep -f '[p]repare-ios12-vm[.]sh|[p]atch-ios12-vm[.]sh|[b]uild-qemu[.]sh|[p]repare_firmware[.]py|[d]ownload-required-files[.]sh' >/dev/null; then
   die "A 12*86 preparation or build script is running. Let it finish before cleanup."
 fi
 

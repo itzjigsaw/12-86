@@ -43,9 +43,10 @@ print_menu() {
   printf '%s' "$C_BLUE"
   cat <<'MENU'
   ╭────────────────────────── BUILD & SETUP ──────────────────────────╮
-  │  [1] Build patched QEMU       [2] Extract firmware                 │
-  │  [3] Prepare guest tools      [4] Build SSH tunnel                  │
-  │  [5] Prepare VM disks         [6] Full install                      │
+  │  [1] Download missing files  [2] Build patched QEMU                │
+  │  [3] Extract firmware        [4] Prepare guest tools                │
+  │  [5] Build SSH tunnel        [6] Prepare VM disks                   │
+  │  [9] Full install                                                   │
   ╰────────────────────────────────────────────────────────────────────╯
 MENU
   printf '%s' "$C_GREEN"
@@ -57,8 +58,8 @@ MENU
   printf '%s' "$C_YELLOW"
   cat <<'MENU'
   ╭──────────────────────────── MAINTENANCE ──────────────────────────╮
-  │  [9] Verify mounted disks    [10] Preview cleanup                  │
-  │  [11] Apply cleanup          [0] Exit                              │
+  │ [10] Verify mounted disks    [11] Preview cleanup                  │
+  │ [12] Apply cleanup           [0] Exit                              │
   ╰────────────────────────────────────────────────────────────────────╯
 MENU
   printf '%s\n' "$C_RESET"
@@ -70,6 +71,7 @@ Usage: ./aio.sh [command]
 
 Commands:
   menu           Show the interactive project menu (default)
+  download       Download missing IPSW and pinned source trees
   build          Build the patched QEMU binary
   firmware [IPSW] Extract iOS firmware payloads
   binpack        Prepare the pinned guest Bash/Dropbear tools
@@ -94,9 +96,11 @@ run_script() {
 }
 
 install_all() {
-  printf '\n==> Step 1/2: build QEMU\n'
+  printf '\n==> Step 1/3: download missing IPSW and pinned source trees\n'
+  run_script download-required-files.sh || return $?
+  printf '\n==> Step 2/3: build QEMU\n'
   run_script build-qemu.sh || return $?
-  printf '\n==> Step 2/2: prepare firmware, guest tools, driver, and VM disks\n'
+  printf '\n==> Step 3/3: prepare firmware, guest tools, driver, and VM disks\n'
   run_script prepare-ios12-vm.sh || return $?
   printf '\n12*86 is prepared. Choose Run VM from the menu or use ./aio.sh run.\n'
 }
@@ -111,8 +115,9 @@ menu() {
     fi
 
     case "$choice" in
-      1) run_script build-qemu.sh || printf '\nBuild failed with status %s.\n' "$?" ;;
-      2)
+      1) run_script download-required-files.sh || printf '\nDownload/setup failed with status %s.\n' "$?" ;;
+      2) run_script build-qemu.sh || printf '\nBuild failed with status %s.\n' "$?" ;;
+      3)
         printf 'IPSW path (Enter for the project IPSW): '
         IFS= read -r ipsw || return 0
         if [[ -n "$ipsw" ]]; then
@@ -121,13 +126,13 @@ menu() {
           run_script prepare_firmware.py || printf '\nFirmware extraction failed with status %s.\n' "$?"
         fi
         ;;
-      3) run_script prepare-iosbinpack.sh || printf '\nGuest tool preparation failed with status %s.\n' "$?" ;;
-      4) run_script prepare-tcp-tunnel.sh || printf '\nTunnel build failed with status %s.\n' "$?" ;;
-      5) run_script prepare-ios12-vm.sh || printf '\nVM preparation failed with status %s.\n' "$?" ;;
-      6) install_all || printf '\nFull installation stopped with status %s.\n' "$?" ;;
+      4) run_script prepare-iosbinpack.sh || printf '\nGuest tool preparation failed with status %s.\n' "$?" ;;
+      5) run_script prepare-tcp-tunnel.sh || printf '\nTunnel build failed with status %s.\n' "$?" ;;
+      6) run_script prepare-ios12-vm.sh || printf '\nVM preparation failed with status %s.\n' "$?" ;;
       7) run_script patch-ios12-vm.sh || printf '\nDisk patch failed with status %s.\n' "$?" ;;
       8) run_script run-ios12.sh || printf '\nVM exited with status %s.\n' "$?" ;;
-      9)
+      9) install_all || printf '\nFull installation stopped with status %s.\n' "$?" ;;
+      10)
         printf 'System disk mount path: '
         IFS= read -r system_mount || return 0
         printf 'Data disk mount path: '
@@ -137,8 +142,8 @@ menu() {
         run_script verify-ios12-guest.py "$system_mount" "$data_mount" "$ssh_enabled" ||
           printf '\nGuest verification failed with status %s.\n' "$?"
         ;;
-      10) run_script cleanup-ios12-vm.sh || printf '\nCleanup preview failed with status %s.\n' "$?" ;;
-      11)
+      11) run_script cleanup-ios12-vm.sh || printf '\nCleanup preview failed with status %s.\n' "$?" ;;
+      12)
         printf 'This removes generated firmware, VM disks, caches, and build output. Type yes to continue: '
         IFS= read -r confirm || return 0
         if [[ "$confirm" == "yes" ]]; then
@@ -161,6 +166,7 @@ fi
 print_banner
 case "$command_name" in
   menu) [[ "$#" -eq 0 ]] || { usage >&2; exit 2; }; menu ;;
+  download) [[ "$#" -eq 0 ]] || { usage >&2; exit 2; }; run_script download-required-files.sh ;;
   build) [[ "$#" -eq 0 ]] || { usage >&2; exit 2; }; run_script build-qemu.sh ;;
   firmware) run_script prepare_firmware.py "$@" ;;
   binpack) [[ "$#" -eq 0 ]] || { usage >&2; exit 2; }; run_script prepare-iosbinpack.sh ;;
