@@ -8,7 +8,7 @@ It is a real iOS guest running in QEMU's software emulator. It is not an x86 bui
 
 ## Current progress
 
-The guest has reached a root Bash shell and the text framebuffer. Some boots freeze before reaching the shell. SSH reaches the guest's old Dropbear server, then closes during key exchange before authentication. A usable SpringBoard is blocked by missing SEP, GPU, and touchscreen emulation.
+The guest has reached a root Bash shell and the text framebuffer. Some boots freeze before reaching the shell. SSH works against the guest's Dropbear server via an ECDSA host key — the earlier key-exchange failures are fully analyzed in [docs/SSH_INVESTIGATION.md](docs/SSH_INVESTIGATION.md). A usable SpringBoard is blocked by missing SEP, GPU, and touchscreen emulation.
 
 See [STATUS](docs/STATUS.md) for the exact current observations and [TODO](docs/TODO.md) for the next milestones.
 

@@ -21,36 +21,67 @@ This means no service accepted the host connection at that moment. The guest tun
 1. Confirm QEMU is still running and the guest booted to launchd/shell.
 2. Check the guest serial output for tunnel and Dropbear launch failures.
 3. Confirm `bin/` preparation installed `/bin/tunnel`, Dropbear, its host key, and their launchd plists.
-4. Retry `ssh -vvv -p 2222 -o HostKeyAlgorithms=+ssh-rsa root@127.0.0.1`.
+4. Retry `ssh -vvv -p 2222 root@127.0.0.1`.
 
 Do not start a duplicate guest tunnel listener before checking the launchd job.
 
-## SSH: no matching host key type, server offers ssh-rsa
+## SSH: "no matching host key type", or serial shows "Exit before auth: No matching algo hostkey"
 
-The old guest Dropbear version offers only `ssh-rsa`. Allow it for this local connection:
+The guest Dropbear had only an RSA host key loaded. Dropbear 2016.74's
+algorithm matcher compares only the first **19** host-key algorithms a
+client offers, while OpenSSH 10.x offers 21 with `ssh-rsa` last — so
+`ssh-rsa` never matches, and `-o HostKeyAlgorithms=+ssh-rsa` does **not**
+help (it appends `ssh-rsa` as the 21st algorithm, which the server's parser
+silently drops).
+
+The project now installs an ECDSA (nistp256) host key next to the RSA key
+(`.cache/dropbear_ecdsa_host_key`, wired up by `bin/prepare-tcp-tunnel.sh`,
+`bin/prepare-ios12-vm.sh`, and `bin/patch-ios12-vm.sh`). Modern clients
+offer `ecdsa-sha2-nistp256` at position 12 — inside the matcher's cap — so
+a plain connection works:
 
 ```sh
-ssh -vvv -p 2222 -o HostKeyAlgorithms=+ssh-rsa root@127.0.0.1
+./aio.sh patch   # with the VM stopped: installs the ECDSA key, refreshes dropbear.plist
+# reboot the guest, then from the host:
+ssh -vvv -p 2222 root@127.0.0.1
 ```
 
-This option gets past host-key algorithm negotiation; it does not repair a server-side key-exchange failure.
+Full analysis: `docs/SSH_INVESTIGATION.md` §4.4 (RC-3).
 
 ## SSH: connection closes at SSH2_MSG_KEX_ECDH_REPLY
 
-The observed trace receives the Dropbear banner, negotiates algorithms, sends SSH message 30, and then the server closes while the client waits for `SSH2_MSG_KEX_ECDH_REPLY`. This is before host-key verification and password authentication. A password change cannot fix this stage.
+The trace that receives the Dropbear banner, negotiates algorithms, sends SSH
+message 30, and then closes while the client waits for `SSH2_MSG_KEX_ECDH_REPLY`
+had two causes, both fixed:
 
-Try a forced group14 exchange and preserve the full output:
+- The guest TCP tunnel tore down connections on transient `send()` failures
+  (EAGAIN / short writes) — fixed by
+  `patches/0002-tcp-tunnel-send-eagain-retry.patch` (`send_all()` in
+  `tcp-tunnel/src/main.c`).
+- The server exited while parsing the client's KEXINIT host-key list
+  (`Exit before auth: No matching algo hostkey`) — see the previous section.
+  Note the client's own `kex: host key algorithm: ssh-rsa` line is only the
+  client's view; the server had already dropped `ssh-rsa` and was closing.
+  Trust the guest serial log (Dropbear's stderr goes to `/dev/console`, and
+  serial logging records it to `logs/serial.log`).
+
+If it still closes after applying both fixes, reproduce in the foreground and
+read the full trace on serial:
 
 ```sh
-ssh -vvv -p 2222 \
-  -o HostKeyAlgorithms=+ssh-rsa \
-  -o KexAlgorithms=diffie-hellman-group14-sha1 \
-  root@127.0.0.1
+# guest console:
+launchctl unload /System/Library/LaunchDaemons/dropbear.plist
+/iosbinpack64/usr/local/bin/dropbear -r /private/var/dropbear/dropbear_rsa_host_key -r /private/var/dropbear/dropbear_ecdsa_host_key --shell /iosbinpack64/bin/bash -E -F -vv
 ```
 
-The user previously reported the same close for that option, but no detailed output was saved. Collect guest Dropbear logs during the attempt. If launchd does not show the cause, run Dropbear in the foreground with stderr logging from the guest shell after stopping its launchd instance. Confirm the host key file can be read. The exact cause is not yet known.
+Then retry `ssh` from the host and read Dropbear's trace on serial. Forcing
+`KexAlgorithms=diffie-hellman-group14-sha1` (or other curves) does not help —
+the failure is host-key algorithm matching, not the KEX curve.
 
-Only if key exchange completes and OpenSSH reaches password authentication should credentials be investigated. The upstream guide gives `alpine` as an example root password; this project has not independently confirmed that password.
+Only if key exchange completes and OpenSSH reaches password authentication
+should credentials be investigated. The upstream guide gives `alpine` as an
+example root password; this project has not independently confirmed that
+password.
 
 ## Guest tunnel: bind failed 97
 

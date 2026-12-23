@@ -1,12 +1,16 @@
 # SSH Investigation — iOS 12.1 guest (12*86) key-exchange failure
 
-Status: **root cause identified; three fixes implemented and source-verified.**
-End-to-end SSH verification against a running guest is blocked in this
-workspace by the lack of root (cannot mount/re-prepare the HFS+ disks) — see
-§7 for the precise blocker and the runbook to verify in a sudo-capable env.
-Last updated: 2026-12-22 (session 6 — tunnel fix made durable as
-`patches/0002-tcp-tunnel-send-eagain-retry.patch` and wired into
-`bin/download-required-files.sh`).
+Status: **all three root causes confirmed; ECDSA host-key fix implemented.**
+RC-1 (tunnel EAGAIN abort) and RC-2 (hostkey/mount race) are fixed and
+confirmed working on the live guest — console logging is active in
+logs/serial.log and the newest boot shows no Dropbear abnormal-code-1. RC-3
+(KEXINIT hostkey-algorithm mismatch — the remaining "connection closed"
+failure) was confirmed by disassembly this session and fixed by installing
+an ECDSA nistp256 host key. End-to-end SSH verification against the live
+guest is the remaining step (quick test + runbook in §9).
+Last updated: 2026-12-23 (session 7 — RC-3 proven from `_buf_match_algo`
+disassembly; ECDSA host key added to `.cache/`, the prepare/patch scripts,
+the Dropbear plist, and the verifier).
 
 Symptom (user-reported): `ssh -p 2222 root@127.0.0.1` prints the banner,
 negotiates KEXINIT, then the connection closes before authentication.
@@ -57,6 +61,17 @@ The tunnel is single-threaded (one `send_receive()` per connection in a
 - `docs/TROUBLESHOOTING.md` -vvv trace: banner + KEXINIT negotiate
   (curve25519-sha256@libssh.org + ssh-rsa), client sends KEX_ECDH_INIT (msg 30),
   then the server closes while the client waits for KEX_ECDH_REPLY.
+- **Session 7 addendum (newest boot, console logging active, 285-line log):**
+  - L164-165: `[41] Failed loading /var/dropbear/dropbear_dss_host_key` and
+    `..._ecdsa_host_key` — Dropbear's stderr is now visible (§7.2 works);
+    these lines prove the build has ECDSA support compiled in and that it
+    auto-tries the built-in `/var/dropbear/...` default paths (strings
+    0x2a033/57/7b). The files simply do not exist.
+  - L180-181: `[88] Child connection from 127.0.0.1:49152` /
+    `Exit before auth: No matching algo hostkey` — the exact mid-KEX
+    failure, now diagnosable. This is RC-3 (§4.4).
+  - No `Service exited with abnormal code: 1` for Dropbear anywhere → the
+    RC-2 mount-race fix is confirmed working on the live guest.
 
 ## 3. Dropbear binary facts (disassembly, CONFIRMED — do not redo)
 
@@ -125,16 +140,71 @@ EAGAIN on either send aborts the connection mid-KEX. The tunnel listener
 survives (send_receive return 0 ≠ -1, so `tunnel()` keeps accepting), which is
 why reconnects are possible but every attempt can die at the same point.
 
-### 4.3 Secondary suspects (ranked, not yet excluded)
+### 4.3 Secondary suspects (superseded by §4.4)
 
 - Child-side crash under TCG during curve25519/sign/encrypt (SIGSEGV →
   "Aiee, segfault!" → child-only exit; logs lost to /dev/null). Would need
   stderr capture to confirm/deny.
 - Packet corruption / MAC failure in the guest-services transport (same
   diagnosis need).
-- Host OpenSSH 10.6p2 requires `+HostKeyAlgorithms=+ssh-rsa` for ssh-rsa —
-  expected client-side config, not a bug (but must be in the verification
-  command).
+- ~~Host OpenSSH 10.6p2 requires `+HostKeyAlgorithms=+ssh-rsa` for ssh-rsa~~
+  RESOLVED (session 7): that flag is **not sufficient** — see §4.4. The flag
+  appends ssh-rsa as the 21st offered algorithm, but Dropbear's parser only
+  compares the first 19, so ssh-rsa is never matched even with the flag.
+
+### 4.4 KEXINIT hostkey algorithm mismatch (RC-3 — CONFIRMED, session 7)
+
+**Symptom.** With RC-1/RC-2 fixed and console logging active, `ssh -p 2222
+root@127.0.0.1` still closes right after KEXINIT. The serial log now shows
+why (L180-181): `Child connection from 127.0.0.1:49152` followed by
+`Exit before auth: No matching algo hostkey`. The host `-vvv` trace shows
+the server offering **hostkey=[ssh-rsa] only**, while OpenSSH 10.6p2 offers
+**21 hostkey algorithms with ssh-rsa last**; with
+`-o HostKeyAlgorithms=+ssh-rsa` the client selects ssh-rsa, sends
+`KEX_ECDH_INIT` (msg 30), and the server closes.
+
+**Mechanism (disassembly-proven; artifacts in
+`/tmp/ios12-ssh-investigation/dis.txt`).**
+
+1. `_recv_msg_kexinit` (@0x10000b420) calls `_buf_match_algo` once per
+   KEXINIT dimension (kex, hostkey, ctoc/stoc ciphers, ctoc/stoc MACs,
+   compression). The hostkey failure path loads the string "hostkey"
+   (@0x100029977) and calls `_dropbear_exit("No matching algo %s")`
+   (@0x1000299b7) — byte-for-byte the serial message.
+2. `_buf_match_algo` (@0x10000aa28) splits the client's comma-separated list
+   **in place into at most 19 slots**: tokens are stored at `slots[1..19]`
+   (array base sp+0xd8); when the slot counter reaches 20 (`cmp w26,#0x13;
+   b.hi` @0x10000aad0) it is clamped (`mov w26,#0x14` @0x10000aae8) and
+   **the scan stops** — algorithm #20+ is never compared. The cross-product
+   loop (@0x10000abd0) then strcmp's the server's loaded-key entries
+   (40-byte entries filtered by `name_unused==0` @0x10000ab5c) against
+   those parsed tokens only.
+3. OpenSSH 10.6p2's hostkey list has **21** entries (cert + non-cert
+   ed25519, ecdsa, sk, webauthn, mldsa, rsa-sha2, ssh-rsa) — `ssh-rsa` is
+   **#21** and is silently dropped by the 19-slot parser. The default client
+   (no flag) offers 20 (OpenSSH 10.x removed plain ssh-rsa) — still no
+   intersection. ⇒ **Zero intersection with the server's [ssh-rsa] is
+   deterministic**, regardless of `-o HostKeyAlgorithms=+ssh-rsa`. (The
+   client's own `kex: host key algorithm: ssh-rsa` line is the client-side
+   view only; the server had already dropped ssh-rsa while parsing and
+   exits — which is why the connection dies right after msg 30 either way.)
+4. The server's list contains only what `_load_all_hostkeys` (@0x100014600)
+   loaded from key **files**; the Saurik/iosbinpack build has only the RSA
+   key present → advertises ssh-rsa only.
+
+**Why ECDSA is the fix.** The build has ECDSA compiled in (dropbearkey
+strings "ECDSA has sizes 256 384 521"; `_buf_get_ecdsa_priv_key` etc.; the
+serial `Failed loading /var/dropbear/dropbear_ecdsa_host_key` auto-load
+attempt). Modern clients offer `ecdsa-sha2-nistp256` at **position 12** —
+well within the 19-slot cap — so once an ECDSA host key is loaded the
+matcher succeeds. Key-file format verified compatible: the guest reader
+`_buf_get_ecdsa_pub_key` (@0x100007f08) consumes
+`[len]"ecdsa-sha2-nistp256" [len]"nistp256" [len]04||X||Y` plus a scalar
+mpint (`_buf_get_ecdsa_priv_key` @0x100007fec) — byte-identical to what the
+host dropbearkey 2026.94 writes
+(`00000013 ecdsa-sha2-nistp256 | 00000008 nistp256 | 00000041 04||X||Y |
+00000020 scalar`). ssh-rsa is kept for legacy clients; DSS is intentionally
+skipped (no modern client offers ssh-dss).
 
 ## 5. Open items — RESOLVED
 
@@ -174,6 +244,15 @@ Two independent defects, both on the emulator side:
   /private/var/dropbear/dropbear_rsa_host_key` is unreadable, the strict
   no-`-R` hostkey check fires, and Dropbear exits(1) (launchd code-1 warning).
   Self-heals on the 2 s respawn, but is a real reliability defect.
+- **(RC-3) KEXINIT hostkey-algorithm mismatch (the remaining close):**
+  Dropbear 2016.74's `_buf_match_algo` compares only the **first 19**
+  algorithms of the client's list; OpenSSH 10.6p2 offers 21 hostkey
+  algorithms with `ssh-rsa` last, and the guest only has an RSA key loaded
+  (advertises ssh-rsa only). ssh-rsa is dropped by the parser cap → zero
+  intersection → `Exit before auth: No matching algo hostkey` right after
+  KEXINIT, even with `-o HostKeyAlgorithms=+ssh-rsa`. Fixed by installing an
+  ECDSA nistp256 host key (clients offer ecdsa-sha2-nistp256 at position 12,
+  within the cap). See §4.4.
 
 Aggravating factor: Dropbear ran with `-E` and **no** `StandardErrorPath`, so
 every Dropbear diagnostic (including per-connection child crashes) went to
@@ -231,6 +310,21 @@ tunnel/Dropbear `ProgramArguments`) are unaffected — the changes are additive.
    Build guard: `bin/prepare-tcp-tunnel.sh` now refuses to build unless
    `tcp-tunnel/src/main.c` contains `send_all()` (die with instructions), so
    an unpatched tree can never silently produce a buggy tunnel binary.
+5. **ECDSA host key (RC-3, session 7):**
+   - `.cache/dropbear_ecdsa_host_key` (+ `.pub`): generated with the host
+     `dropbearkey -t ecdsa -s 256` (nistp256). `bin/prepare-tcp-tunnel.sh`
+     now generates/verifies it alongside the RSA key (same
+     verify-and-regenerate pattern, same dropbearkey-package handling).
+   - `bin/prepare-ios12-vm.sh` + `bin/patch-ios12-vm.sh`: install the key
+     next to the RSA key on both the data disk (`$DATA_MNT/dropbear/`) and
+     the pre-mount main-disk fallback (`$MAIN_MNT/private/var/dropbear/`),
+     and the generated `dropbear.plist` now passes a second
+     `-r /private/var/dropbear/dropbear_ecdsa_host_key` after the RSA one.
+     Dropbear also auto-tries `/var/dropbear/dropbear_ecdsa_host_key` (the
+     serial log's "Failed loading" lines prove it); the explicit `-r` keeps
+     it deterministic and mirrors the RSA handling.
+   - `bin/verify-ios12-guest.py`: new assertions for the data-disk ECDSA
+     key, the pre-mount fallback copy, and the plist `-r` pair.
 
 ## 8. Tests performed
 
@@ -259,6 +353,16 @@ tunnel/Dropbear `ProgramArguments`) are unaffected — the changes are additive.
 - **Not performed here**: end-to-end SSH against a running guest — blocked by
   missing root (§9). The fixes are source- and unit-verified but **not** yet
   proven against the live guest.
+- **Session 7 (RC-3):**
+  - Root cause proven from the guest binary's disassembly (`_buf_match_algo`
+    19-slot parser cap vs the client's 21-algorithm hostkey list); no guest
+    interaction required.
+  - Host-generated ECDSA key parses cleanly (`dropbearkey -y -f`); file
+    layout byte-matches the guest 2016.74 reader (§4.4).
+  - `bash -n` clean on `prepare-tcp-tunnel.sh`, `prepare-ios12-vm.sh`,
+    `patch-ios12-vm.sh`; `verify-ios12-guest.py` compiles.
+  - Still pending: end-to-end `ssh` against the live guest (§9 quick test +
+    runbook).
 
 ## 9. Verification — blocker and runbook
 
@@ -301,15 +405,44 @@ cd /home/jigsaw/ios12-qemu
 # 4. On the serial console / from another terminal, confirm Dropbear is up and
 #    NO "Service exited with abnormal code: 1" appears after boot:
 grep -i dropbear logs/serial.log
-# 5. From the Linux host, connect (ssh-rsa must be allowed for Dropbear 2016.74):
-ssh -vvv -p 2222 -o HostKeyAlgorithms=+ssh-rsa root@127.0.0.1
+# 5. From the Linux host, connect. Plain ssh now works: the guest has an
+#    ECDSA host key, which modern OpenSSH matches inside Dropbear's parser cap:
+ssh -vvv -p 2222 root@127.0.0.1
 # 6. If KEX still closes, the console logging now reveals Dropbear's stderr.
 #    Reproduce in the foreground for a full trace:
 #      launchctl unload /System/Library/LaunchDaemons/dropbear.plist
-#      /iosbinpack64/usr/local/bin/dropbear -r /private/var/dropbear/dropbear_rsa_host_key \
-#          --shell /iosbinpack64/bin/bash -E -F -vv    # stderr -> serial
+#      /iosbinpack64/usr/local/bin/dropbear -r /private/var/dropbear/dropbear_rsa_host_key -r /private/var/dropbear/dropbear_ecdsa_host_key --shell /iosbinpack64/bin/bash -E -F -vv    # stderr -> serial
 #    then retry the ssh and read the Dropbear trace on serial.
 ```
+
+### Quick live-guest test (no VM restart / re-prepare needed)
+
+Useful when a guest is already booted on the old disk layout and you want to
+iterate on the fix without rebooting. The VM is currently **stopped**, so the
+recommended flow is simply: `./aio.sh patch` (or `./bin/patch-ios12-vm.sh`)
+→ boot with logging → `ssh -p 2222 root@127.0.0.1`. The in-guest test below
+proves the same fix on a running old-disk guest:
+
+```sh
+# On the guest serial console (this is the guest bash, not fish):
+/iosbinpack64/usr/local/bin/dropbearkey -t ecdsa -s 256 -f /private/var/dropbear/dropbear_ecdsa_host_key
+launchctl unload /System/Library/LaunchDaemons/dropbear.plist
+/iosbinpack64/usr/local/bin/dropbear -r /private/var/dropbear/dropbear_rsa_host_key -r /private/var/dropbear/dropbear_ecdsa_host_key --shell /iosbinpack64/bin/bash -E -F
+# From the host (fish-safe):
+ssh -p 2222 root@127.0.0.1
+```
+
+Generating the key inside the guest with the guest's own dropbearkey is
+100% format-safe. The foreground Dropbear is used (instead of
+`launchctl load`) because it takes **both** keys explicitly — the running
+guest still has the old plist (RSA-only `-r`), and Dropbear's auto-load of
+`/var/dropbear/dropbear_ecdsa_host_key` would additionally depend on `/var`
+being a symlink to `/private/var` in the guest (unconfirmed). `-E -F` puts
+the full negotiation trace on the serial console. Expected: `ssh` completes
+KEX on `ecdsa-sha2-nistp256`, prompts for the root password, opens an
+interactive bash shell; serial shows no "No matching algo". Ctrl-C stops the
+foreground instance. If anything still fails, add `-vv` to the foreground
+command and read the full trace on serial.
 
 ### Acceptance criteria (all must pass)
 
@@ -319,12 +452,15 @@ ssh -vvv -p 2222 -o HostKeyAlgorithms=+ssh-rsa root@127.0.0.1
 - Authentication succeeds and an interactive `/iosbinpack64/bin/bash` shell opens.
 - The session stays open through normal use and repeated reconnects.
 
-## 10. Remaining issues / hypotheses to confirm on-device
+## 10. Remaining issues
 
-- If, after these fixes, KEX still closes, the console logging will show
-  Dropbear's child stderr. Leading residual hypotheses: a child-side crash
-  during RSA sign / curve25519 under TCG, or a Dropbear 2016.74 algorithm
-  negotiation quirk. The `-vv` foreground trace (§9 step 6) distinguishes these.
+- End-to-end verification of RC-3 on the live guest (§9 quick test, then the
+  full runbook after re-preparing disks). Expected serial evidence after the
+  fix: no "Failed loading ... ecdsa" line, KEX completes on
+  `ecdsa-sha2-nistp256`, password auth, interactive bash shell.
+- Dropbear's 19-slot parser cap remains a latent limitation for any client
+  whose only usable algorithm sits past slot 19 — mitigated here by the ECDSA
+  key (match at slot 12); not worth patching the guest binary.
 - The tunnel remains single-threaded (one concurrent session) and busy-polls;
   under TCG `cpus=1` this can starve the guest. A future improvement would be
   select/poll-based pumping + concurrency, but that is beyond the minimal fix.
@@ -342,6 +478,11 @@ ssh -vvv -p 2222 -o HostKeyAlgorithms=+ssh-rsa root@127.0.0.1
 | `_loadhostkey` | 0x1000147f8 |
 | `_readhostkey` | 0x10000e6e0 |
 | `_recv_msg_kexdh_init` | 0x100010cfc |
+| `_recv_msg_kexinit` (KEXINIT handler) | 0x10000b420 ("No matching algo %s" exit path) |
+| `_buf_match_algo` | 0x10000aa28 (19-slot parser cap @0x10000aad0 / clamp @0x10000aae8) |
+| `_buf_get_ecdsa_pub_key` | 0x100007f08 |
+| `_buf_get_ecdsa_priv_key` | 0x100007fec |
+| `_dropbear_ecc_curves` | 0x10002d320 |
 | `_sigsegv_handler` | 0x1000155b4 |
 | `_svr_session` | 0x100012794 |
 | PLT fork | 0x100023d80 |
@@ -360,3 +501,10 @@ ssh -vvv -p 2222 -o HostKeyAlgorithms=+ssh-rsa root@127.0.0.1
   `.cache/dropbear_rsa_host_key`); not a corrupt-key problem.
 - guest-services 4096 buffer too small for KEX packets — ruled out: KEX
   packets are < 4096; the bug is missing EAGAIN retry, not buffer size.
+- "Client algorithm list truncated/corrupted in the tunnel" (session 6
+  hypothesis) — DEAD as a transport issue: the tunnel carries both KEXINITs
+  intact (verified in the -vvv trace); the truncation is **inside Dropbear's
+  `_buf_match_algo` parser** (19 slots), not in the transport. See §4.4.
+- "`-o HostKeyAlgorithms=+ssh-rsa` will fix it" — DEAD: ssh-rsa is offered
+  21st and dropped by the parser cap, so the failure is deterministic even
+  with the flag. See §4.4.

@@ -78,5 +78,20 @@ fi
 dropbearkey -y -f "$HOST_KEY" >/dev/null 2>&1 || die "The generated Dropbear host key cannot be read by dropbearkey."
 chmod 0600 "$HOST_KEY"
 
+ECDSA_HOST_KEY="$CACHE/dropbear_ecdsa_host_key"
+if [[ -s "$ECDSA_HOST_KEY" ]] && ! dropbearkey -y -f "$ECDSA_HOST_KEY" >/dev/null 2>&1; then
+  rm -f -- "$ECDSA_HOST_KEY"
+fi
+if [[ ! -s "$ECDSA_HOST_KEY" ]]; then
+  # Dropbear 2016.74's _buf_match_algo compares only the first 19 host-key
+  # algorithms the client offers; modern OpenSSH offers 21 with ssh-rsa last,
+  # so an RSA-only server never matches ("Exit before auth: No matching algo
+  # hostkey"). ecdsa-sha2-nistp256 is offered at position 12, so an ECDSA key
+  # makes key exchange succeed with modern clients. RSA stays for legacy ones.
+  dropbearkey -t ecdsa -s 256 -f "$ECDSA_HOST_KEY" >/dev/null
+fi
+dropbearkey -y -f "$ECDSA_HOST_KEY" >/dev/null 2>&1 || die "The generated Dropbear ECDSA host key cannot be read by dropbearkey."
+chmod 0600 "$ECDSA_HOST_KEY"
+
 printf 'Verified iOS TCP tunnel: %s\n' "$OUTPUT"
-printf 'Dropbear host key: %s\n' "$HOST_KEY"
+printf 'Dropbear host keys: %s, %s\n' "$HOST_KEY" "$ECDSA_HOST_KEY"

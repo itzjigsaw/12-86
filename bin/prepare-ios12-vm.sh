@@ -243,6 +243,12 @@ if (( SSH_READY )); then
   sudo mkdir -p "$MAIN_MNT/bin" "$DATA_MNT/dropbear" "$MAIN_MNT/private/var/dropbear"
   sudo install -m 0755 "$ROOT/.cache/tunnel" "$MAIN_MNT/bin/tunnel"
   sudo install -m 0600 -o 0 -g 0 "$ROOT/.cache/dropbear_rsa_host_key" "$DATA_MNT/dropbear/dropbear_rsa_host_key"
+  # Dropbear 2016.74's _buf_match_algo compares only the first 19 host-key
+  # algorithms the client offers; modern OpenSSH offers 21 with ssh-rsa last,
+  # so an RSA-only server never matches ("Exit before auth: No matching algo
+  # hostkey"). The ECDSA key is offered at position 12 and matches modern
+  # clients; the RSA key stays for legacy ones. See docs/SSH_INVESTIGATION.md §4.4.
+  sudo install -m 0600 -o 0 -g 0 "$ROOT/.cache/dropbear_ecdsa_host_key" "$DATA_MNT/dropbear/dropbear_ecdsa_host_key"
   # Dropbear's RunAtLoad can start before mount_sec mounts disk1 at /private/var.
   # Keep an identical copy of the host key in the main disk's pre-mount
   # /private/var/dropbear so the first Dropbear start always finds a readable
@@ -250,6 +256,7 @@ if (( SSH_READY )); then
   # is used thereafter. Without this, an early Dropbear exits with
   # "No hostkeys available" (launchd: "Service exited with abnormal code: 1").
   sudo install -m 0600 -o 0 -g 0 "$ROOT/.cache/dropbear_rsa_host_key" "$MAIN_MNT/private/var/dropbear/dropbear_rsa_host_key"
+  sudo install -m 0600 -o 0 -g 0 "$ROOT/.cache/dropbear_ecdsa_host_key" "$MAIN_MNT/private/var/dropbear/dropbear_ecdsa_host_key"
 fi
 sudo tee "$MAIN_MNT/System/Library/LaunchDaemons/bash.plist" >/dev/null <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -344,6 +351,8 @@ PLIST
     <string>/iosbinpack64/usr/local/bin/dropbear</string>
     <string>-r</string>
     <string>/private/var/dropbear/dropbear_rsa_host_key</string>
+    <string>-r</string>
+    <string>/private/var/dropbear/dropbear_ecdsa_host_key</string>
     <string>--shell</string>
     <string>/iosbinpack64/bin/bash</string>
     <string>-E</string>
@@ -364,6 +373,7 @@ PLIST
 PLIST
   sudo test -x "$MAIN_MNT/bin/tunnel" || die "The tunnel binary did not copy to hfs.main."
   sudo test -s "$DATA_MNT/dropbear/dropbear_rsa_host_key" || die "The Dropbear host key did not copy to hfs.sec."
+  sudo test -s "$DATA_MNT/dropbear/dropbear_ecdsa_host_key" || die "The Dropbear ECDSA host key did not copy to hfs.sec."
 fi
 
 SEP_BINARY="$MAIN_MNT/System/Library/PrivateFrameworks/SEPProcessing.framework/SEPProcessing"

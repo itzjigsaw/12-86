@@ -81,9 +81,17 @@ def verify(main: Path, data: Path, ssh_enabled: bool) -> None:
         tunnel = main / "bin/tunnel"
         dropbear = main / "iosbinpack64/usr/local/bin/dropbear"
         host_key = data / "dropbear/dropbear_rsa_host_key"
+        ecdsa_host_key = data / "dropbear/dropbear_ecdsa_host_key"
         require(tunnel.is_file() and tunnel.stat().st_size > 0, "the guest TCP tunnel is missing")
         require(dropbear.is_file() and dropbear.stat().st_size > 0, "the guest Dropbear binary is missing")
         require(host_key.is_file() and host_key.stat().st_size > 0, "the Dropbear host key is missing")
+        # Dropbear 2016.74 only compares the client's first 19 host-key
+        # algorithms; modern OpenSSH puts ssh-rsa 21st, so the ECDSA key
+        # (offered 12th) is what makes KEX succeed. See SSH_INVESTIGATION.md §4.4.
+        require(
+            ecdsa_host_key.is_file() and ecdsa_host_key.stat().st_size > 0,
+            "the Dropbear ECDSA host key is missing",
+        )
         tunnel_job = read_plist(daemons / "tcptunnel.plist")
         dropbear_job = read_plist(daemons / "dropbear.plist")
         require(
@@ -94,6 +102,11 @@ def verify(main: Path, data: Path, ssh_enabled: bool) -> None:
             dropbear_job.get("ProgramArguments", [None])[0]
             == "/iosbinpack64/usr/local/bin/dropbear",
             "the Dropbear launchd job has the wrong executable",
+        )
+        require(
+            "/private/var/dropbear/dropbear_ecdsa_host_key"
+            in dropbear_job.get("ProgramArguments", []),
+            "the Dropbear launchd job does not load the ECDSA host key",
         )
         require(
             dropbear_job.get("StandardErrorPath") == "/dev/console",
@@ -109,6 +122,12 @@ def verify(main: Path, data: Path, ssh_enabled: bool) -> None:
         require(
             fallback_host_key.is_file() and fallback_host_key.stat().st_size > 0,
             "the pre-mount Dropbear host key fallback is missing",
+        )
+        fallback_ecdsa_host_key = main / "private/var/dropbear/dropbear_ecdsa_host_key"
+        require(
+            fallback_ecdsa_host_key.is_file()
+            and fallback_ecdsa_host_key.stat().st_size > 0,
+            "the pre-mount Dropbear ECDSA host key fallback is missing",
         )
 
     launchd = main / "sbin/launchd"
