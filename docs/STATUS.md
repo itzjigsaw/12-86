@@ -1,6 +1,6 @@
 # Current status
 
-Snapshot date: 2026-12-21.
+Snapshot date: 2026-12-23.
 
 ## Working observations
 
@@ -8,17 +8,34 @@ Snapshot date: 2026-12-21.
 - The iOS 12.1 n66 kernel boots in QEMU on some runs.
 - An interactive root Bash shell has appeared on the serial console.
 - Text is visible in the GTK framebuffer.
-- The configured guest SSH tunnel has reached the Dropbear server and received its `dropbear_2016.74` banner.
+- SSH works end-to-end: with the VM running, `./aio.sh ssh` (or
+  `ssh -p 2222 root@127.0.0.1`) completes key exchange on
+  `ecdsa-sha2-nistp256`, authenticates, and opens an interactive root Bash
+  shell (verified on the live guest 2026-12-23). The three earlier failure
+  causes — tunnel `send()` EAGAIN abort, Dropbear host-key/mount race, and
+  the KEXINIT host-key algorithm mismatch — are fixed; the full analysis is
+  in [SSH_INVESTIGATION](SSH_INVESTIGATION.md).
 - The IPSW, QEMU source, Aleph tools source, and XNU source are present in the project directory.
 
 ## Broken or unresolved
 
 - Some guest boots freeze during startup before reaching the shell. The cause and point of failure are not known.
-- SSH closes during key exchange. The last detailed host trace selected `curve25519-sha256@libssh.org` and host-key algorithm `ssh-rsa`, sent SSH message 30, and closed while waiting for `SSH2_MSG_KEX_ECDH_REPLY`. This occurs before receiving/verifying the host key or starting password authentication.
-- The user reports the same close after forcing `diffie-hellman-group14-sha1`, but did not provide that attempt's trace. The actual selected KEX should be confirmed.
 - The guest has no SEP model, SEPProcessing cannot start, and SEP-dependent startup messages continue.
 - There is no Apple GPU or touchscreen model, so the project does not currently provide a usable SpringBoard UI.
 - The guest's manual `/bin/tunnel -d 2223:127.0.0.1:22` attempt returned `bind failed 97`. The launchd-managed tunnel on host port 2222 is the configured connection path.
+
+## Resolved since the 2026-12-21 snapshot
+
+- SSH key exchange: all three root causes fixed (v0.3.0–v0.4.0) and
+  verified end-to-end on the live guest (2026-12-23). The previous
+  snapshot's "SSH closes during key exchange" and forced-`group14`
+  observations are obsolete — see
+  [SSH_INVESTIGATION](SSH_INVESTIGATION.md) for the full chain of evidence.
+- Console output is plaintext on the serial console (`serial=3`), with
+  optional logging to `logs/serial.log` (menu 13 / `./aio.sh run --log`);
+  Dropbear and tunnel diagnostics reach the console (v0.3.0).
+- `./aio.sh ssh` connects to the running guest from another terminal
+  (v0.4.1).
 
 ## Preparation history that may matter
 
@@ -30,4 +47,4 @@ Snapshot date: 2026-12-21.
 
 ## Latest file organization
 
-`aio.sh` is at the project root. Project scripts and Python helpers are in `bin/`. This file layout was added after the last successful guest boot, so the next agent should check the path updates and run a normal setup/boot cycle before treating the reorganization as runtime-verified.
+`aio.sh` is at the project root. Project scripts and Python helpers are in `bin/`. This layout was exercised by the successful boots and disk patches of 2026-12-22/23 (prepare/patch/run and serial logging all went through `aio.sh`).

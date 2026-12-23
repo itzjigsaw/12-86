@@ -1,16 +1,21 @@
 # SSH Investigation — iOS 12.1 guest (12*86) key-exchange failure
 
-Status: **all three root causes confirmed; ECDSA host-key fix implemented.**
-RC-1 (tunnel EAGAIN abort) and RC-2 (hostkey/mount race) are fixed and
-confirmed working on the live guest — console logging is active in
-logs/serial.log and the newest boot shows no Dropbear abnormal-code-1. RC-3
-(KEXINIT hostkey-algorithm mismatch — the remaining "connection closed"
-failure) was confirmed by disassembly this session and fixed by installing
-an ECDSA nistp256 host key. End-to-end SSH verification against the live
-guest is the remaining step (quick test + runbook in §9).
-Last updated: 2026-12-23 (session 7 — RC-3 proven from `_buf_match_algo`
-disassembly; ECDSA host key added to `.cache/`, the prepare/patch scripts,
-the Dropbear plist, and the verifier).
+Status: **RESOLVED — all three root causes fixed and SSH verified
+end-to-end on the live guest (2026-12-23).** `./aio.sh ssh` (or
+`ssh -p 2222 root@127.0.0.1`) completes key exchange on
+`ecdsa-sha2-nistp256`, authenticates, and opens an interactive root Bash
+shell. RC-1 (tunnel EAGAIN abort) and RC-2 (hostkey/mount race) were fixed
+in v0.3.0 and confirmed working on the live guest — console logging is
+active in logs/serial.log and boots show no Dropbear abnormal-code-1. RC-3
+(KEXINIT hostkey-algorithm mismatch — the "connection closed" failure) was
+confirmed by disassembly and fixed in v0.4.0 by installing an ECDSA nistp256
+host key. `./aio.sh ssh` was added in v0.4.1. The rest of this document is
+the investigation record that led to the fixes; §9's runbook is kept for
+re-verification after disk re-prepares.
+Last updated: 2026-12-23 (end-to-end verification completed on the live
+guest; session 7 had proven RC-3 from `_buf_match_algo` disassembly and
+added the ECDSA host key to `.cache/`, the prepare/patch scripts, the
+Dropbear plist, and the verifier).
 
 Symptom (user-reported): `ssh -p 2222 root@127.0.0.1` prints the banner,
 negotiates KEXINIT, then the connection closes before authentication.
@@ -227,7 +232,9 @@ skipped (no modern client offers ssh-dss).
    sufficient and best-evidenced explanation of the one-shot code-1 exit, and
    the diagnostics fix (§7.2) will surface any residual startup error verbatim.
 4. **Fixes implemented + source-verified** (§6, §7 below). End-to-end guest
-   verification is blocked here only by missing root (§8).
+   verification is blocked here only by missing root (§8). *(Superseded:
+   verification completed on the live guest 2026-12-23 — see §8 Session 7
+   and §10.)*
 
 ## 6. Root cause (summary)
 
@@ -353,6 +360,8 @@ tunnel/Dropbear `ProgramArguments`) are unaffected — the changes are additive.
 - **Not performed here**: end-to-end SSH against a running guest — blocked by
   missing root (§9). The fixes are source- and unit-verified but **not** yet
   proven against the live guest.
+  *(Superseded 2026-12-23: proven against the live guest — see Session 7
+  below.)*
 - **Session 7 (RC-3):**
   - Root cause proven from the guest binary's disassembly (`_buf_match_algo`
     19-slot parser cap vs the client's 21-algorithm hostkey list); no guest
@@ -361,12 +370,20 @@ tunnel/Dropbear `ProgramArguments`) are unaffected — the changes are additive.
     layout byte-matches the guest 2016.74 reader (§4.4).
   - `bash -n` clean on `prepare-tcp-tunnel.sh`, `prepare-ios12-vm.sh`,
     `patch-ios12-vm.sh`; `verify-ios12-guest.py` compiles.
-  - Still pending: end-to-end `ssh` against the live guest (§9 quick test +
-    runbook).
+  - End-to-end `ssh` against the live guest: **verified 2026-12-23** — KEX
+    completes on `ecdsa-sha2-nistp256`, password authentication succeeds, and
+    an interactive `/iosbinpack64/bin/bash` shell opens (via `./aio.sh ssh`,
+    v0.4.1). The §9 runbook is complete; it is kept as the procedure for
+    re-verifying after a disk re-prepare.
 
-## 9. Verification — blocker and runbook
+## 9. Verification — runbook (completed 2026-12-23)
 
-### Blocker in this workspace (evidence)
+**Completed 2026-12-23:** SSH works end-to-end on the live guest (KEX on
+`ecdsa-sha2-nistp256`, password auth, interactive bash via `./aio.sh ssh`).
+This runbook is kept as the exact procedure to re-verify after re-preparing
+disks or to debug a regression.
+
+### Historical blocker in this workspace (evidence)
 
 End-to-end verification requires the fixes to be present on a bootable guest
 disk. That is impossible here because:
@@ -428,7 +445,7 @@ proves the same fix on a running old-disk guest:
 /iosbinpack64/usr/local/bin/dropbearkey -t ecdsa -s 256 -f /private/var/dropbear/dropbear_ecdsa_host_key
 launchctl unload /System/Library/LaunchDaemons/dropbear.plist
 /iosbinpack64/usr/local/bin/dropbear -r /private/var/dropbear/dropbear_rsa_host_key -r /private/var/dropbear/dropbear_ecdsa_host_key --shell /iosbinpack64/bin/bash -E -F
-# From the host (fish-safe), or simply ./aio.sh ssh (added in 0.5.0):
+# From the host (fish-safe), or simply ./aio.sh ssh (added in 0.4.1):
 ssh -p 2222 root@127.0.0.1
 ```
 
@@ -454,10 +471,11 @@ command and read the full trace on serial.
 
 ## 10. Remaining issues
 
-- End-to-end verification of RC-3 on the live guest (§9 quick test, then the
-  full runbook after re-preparing disks). Expected serial evidence after the
-  fix: no "Failed loading ... ecdsa" line, KEX completes on
-  `ecdsa-sha2-nistp256`, password auth, interactive bash shell.
+- ~~End-to-end verification of RC-3 on the live guest~~ — **resolved
+  2026-12-23**: KEX completes on `ecdsa-sha2-nistp256`, password auth
+  succeeds, and an interactive `/iosbinpack64/bin/bash` shell opens via
+  `./aio.sh ssh`. Expected serial evidence confirmed: no "Failed loading
+  ... ecdsa" line.
 - Dropbear's 19-slot parser cap remains a latent limitation for any client
   whose only usable algorithm sits past slot 19 — mitigated here by the ECDSA
   key (match at slot 12); not worth patching the guest binary.

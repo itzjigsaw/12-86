@@ -27,7 +27,8 @@ It can download missing inputs and sources, build QEMU, extract firmware, prepar
 ./aio.sh download    # fetch the IPSW and pinned source trees when absent
 ./aio.sh run         # start the VM
 ./aio.sh run --log   # start the VM and log all serial console output to logs/serial.log
-./aio.sh ssh         # open a root shell on the running VM (ssh -p 2222 root@127.0.0.1)
+./aio.sh ssh         # open a root shell on the running VM (ssh -p 2222 root@127.0.0.1;
+                     # root password: alpine)
 ./aio.sh cleanup     # preview generated files selected for removal
 ./aio.sh cleanup-apply
 ```

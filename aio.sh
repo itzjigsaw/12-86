@@ -86,7 +86,8 @@ Commands:
   patch          Patch existing VM disks
   run            Start the VM; serial logging follows the Settings toggle,
                  and --log[=PATH] forces it on for a single run
-  ssh            Open a root shell on the running VM (ssh -p 2222 root@127.0.0.1)
+  ssh            Open a root shell on the running VM (ssh -p 2222 root@127.0.0.1;
+                 root password: alpine)
   verify MAIN DATA SSH_ENABLED
   install        Build QEMU and prepare the VM
   cleanup        Preview generated files selected for cleanup
@@ -295,6 +296,10 @@ case "$command_name" in
       printf 'The guest SSH tunnel may still be starting; wait for the guest to boot and retry.\n' >&2
       exit 1
     fi
+    # The guest root password is alpine; print it before connecting so the
+    # credential is visible without digging through docs (ssh does not echo
+    # it at the password prompt).
+    printf 'NOTE: the guest root password is "alpine".\n'
     exec ssh -p 2222 root@127.0.0.1
     ;;
   verify) [[ "$#" -eq 3 ]] || { usage >&2; exit 2; }; run_script verify-ios12-guest.py "$@" ;;

@@ -80,8 +80,9 @@ the failure is host-key algorithm matching, not the KEX curve.
 
 Only if key exchange completes and OpenSSH reaches password authentication
 should credentials be investigated. The upstream guide gives `alpine` as an
-example root password; this project has not independently confirmed that
-password.
+example root password, and it is confirmed: the guest root password is
+`alpine` (successful login verified 2026-12-23). `./aio.sh ssh` prints this
+hint before connecting.
 
 ## Guest tunnel: bind failed 97
 

@@ -13,10 +13,36 @@ tags mark those earlier update rounds without rewriting any history.
 
 ## [Unreleased]
 
-## [0.5.0] - 2026-12-23
+## [0.4.2] - 2026-12-23
 
-Minor bump over 0.4.0: adds a new CLI convenience command without changing
-any existing behavior.
+Patch bump over 0.4.1: documentation refresh plus a small `./aio.sh ssh`
+convenience.
+
+### Added
+
+- `./aio.sh ssh` prints the guest root password (`alpine`) before
+  connecting, so the credential does not have to be looked up.
+
+### Changed
+
+- Documentation now reflects the verified state of SSH:
+  `docs/STATUS.md` states that SSH works end-to-end (verified on the live
+  guest 2026-12-23) and moves the old key-exchange-closed observations into
+  a "Resolved" section; `docs/TODO.md` drops the completed SSH diagnosis
+  milestone; `docs/SSH_INVESTIGATION.md` is reframed from "verification
+  pending" to resolved-and-verified (the §9 runbook is kept for
+  re-verification after disk re-prepares); `docs/TROUBLESHOOTING.md` and
+  `README.md` record the confirmed root password.
+- Version numbering corrected: the `./aio.sh ssh` release is renumbered
+  0.5.0 → 0.4.1 (a convenience addition is a patch, not a minor bump), and
+  this documentation update is 0.4.2. The previously pushed `v0.5.0` tag is
+  replaced by `v0.4.1` on the same commit; the old tag's tree still says
+  "0.5.0" internally, which history rewriting would be needed to change.
+
+## [0.4.1] - 2026-12-23
+
+Patch bump over 0.4.0: adds a CLI convenience command without changing any
+existing behavior.
 
 ### Added
 
@@ -130,8 +156,9 @@ Retroactive milestone: initial project bootstrap and input acquisition.
   QEMU/tools/XNU source trees when missing (`6c0f8e1`).
 - Cleanup handling for protected bytecode caches (`62df3e3`).
 
-[Unreleased]: https://github.com/itzjigsaw/12-86/compare/v0.5.0...HEAD
-[0.5.0]: https://github.com/itzjigsaw/12-86/releases/tag/v0.5.0
+[Unreleased]: https://github.com/itzjigsaw/12-86/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/itzjigsaw/12-86/releases/tag/v0.4.2
+[0.4.1]: https://github.com/itzjigsaw/12-86/releases/tag/v0.4.1
 [0.4.0]: https://github.com/itzjigsaw/12-86/releases/tag/v0.4.0
 [0.3.0]: https://github.com/itzjigsaw/12-86/releases/tag/v0.3.0
 [0.2.0]: https://github.com/itzjigsaw/12-86/releases/tag/v0.2.0
