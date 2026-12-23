@@ -13,6 +13,19 @@ tags mark those earlier update rounds without rewriting any history.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-23
+
+Minor bump over 0.4.0: adds a new CLI convenience command without changing
+any existing behavior.
+
+### Added
+
+- `./aio.sh ssh`: opens a root shell on the running VM
+  (`ssh -p 2222 root@127.0.0.1`). Not part of the interactive menu; designed
+  for a second terminal while the VM runs. Pre-checks that QEMU is running
+  (same process check as `bin/patch-ios12-vm.sh`) and that the guest tunnel
+  is listening on host port 2222, with actionable messages otherwise.
+
 ## [0.4.0] - 2026-12-23
 
 Minor bump over 0.3.0: it adds new configuration surface (the ECDSA host key
@@ -117,7 +130,8 @@ Retroactive milestone: initial project bootstrap and input acquisition.
   QEMU/tools/XNU source trees when missing (`6c0f8e1`).
 - Cleanup handling for protected bytecode caches (`62df3e3`).
 
-[Unreleased]: https://github.com/itzjigsaw/12-86/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/itzjigsaw/12-86/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/itzjigsaw/12-86/releases/tag/v0.5.0
 [0.4.0]: https://github.com/itzjigsaw/12-86/releases/tag/v0.4.0
 [0.3.0]: https://github.com/itzjigsaw/12-86/releases/tag/v0.3.0
 [0.2.0]: https://github.com/itzjigsaw/12-86/releases/tag/v0.2.0

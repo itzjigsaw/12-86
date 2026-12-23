@@ -428,7 +428,7 @@ proves the same fix on a running old-disk guest:
 /iosbinpack64/usr/local/bin/dropbearkey -t ecdsa -s 256 -f /private/var/dropbear/dropbear_ecdsa_host_key
 launchctl unload /System/Library/LaunchDaemons/dropbear.plist
 /iosbinpack64/usr/local/bin/dropbear -r /private/var/dropbear/dropbear_rsa_host_key -r /private/var/dropbear/dropbear_ecdsa_host_key --shell /iosbinpack64/bin/bash -E -F
-# From the host (fish-safe):
+# From the host (fish-safe), or simply ./aio.sh ssh (added in 0.5.0):
 ssh -p 2222 root@127.0.0.1
 ```
 

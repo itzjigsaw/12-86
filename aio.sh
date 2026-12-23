@@ -86,6 +86,7 @@ Commands:
   patch          Patch existing VM disks
   run            Start the VM; serial logging follows the Settings toggle,
                  and --log[=PATH] forces it on for a single run
+  ssh            Open a root shell on the running VM (ssh -p 2222 root@127.0.0.1)
   verify MAIN DATA SSH_ENABLED
   install        Build QEMU and prepare the VM
   cleanup        Preview generated files selected for cleanup
@@ -272,6 +273,29 @@ case "$command_name" in
     else
       run_script run-ios12.sh "$@"
     fi
+    ;;
+  ssh)
+    [[ "$#" -eq 0 ]] || { usage >&2; exit 2; }
+    command -v ssh >/dev/null 2>&1 || {
+      printf 'ERROR: the ssh client is not installed.\n' >&2
+      exit 1
+    }
+    # Same process check bin/patch-ios12-vm.sh uses: the guest is a QEMU
+    # aarch64 run of the iPhone6splus-n66-s8000 board.
+    if ! pgrep -f '[q]emu-system-aarch64.*iPhone6splus-n66-s8000' >/dev/null 2>&1; then
+      printf 'ERROR: the iOS guest VM is not running.\n' >&2
+      printf 'Start it with ./aio.sh run (menu 8), wait for the guest to boot, then retry.\n' >&2
+      exit 1
+    fi
+    # The guest tunnel binds host port 2222 (tcptunnel.plist: 2222:127.0.0.1:22)
+    # through a QEMU guest-services socket. Probe it so a still-booting guest
+    # gets an actionable message instead of a bare "connection refused".
+    if ! (exec 3<>/dev/tcp/127.0.0.1/2222) 2>/dev/null; then
+      printf 'ERROR: the VM is running, but nothing is listening on 127.0.0.1:2222 yet.\n' >&2
+      printf 'The guest SSH tunnel may still be starting; wait for the guest to boot and retry.\n' >&2
+      exit 1
+    fi
+    exec ssh -p 2222 root@127.0.0.1
     ;;
   verify) [[ "$#" -eq 3 ]] || { usage >&2; exit 2; }; run_script verify-ios12-guest.py "$@" ;;
   install) [[ "$#" -eq 0 ]] || { usage >&2; exit 2; }; install_all ;;
