@@ -6,6 +6,14 @@ QEMU uses `-serial mon:stdio`. Press Ctrl+A and then C to switch between the gue
 
 Ctrl+C while the guest serial console is selected is delivered to the guest. It may interrupt a guest process instead of stopping QEMU. Stop QEMU before running disk repair, patch, or cleanup commands.
 
+## Console output appears only in the framebuffer window
+
+The guest selects its console with the `serial` boot-arg: bit 0 (`0x1`) routes `/dev/console` output (launchd, Bash, kernel printf) to the emulated UART, bit 1 (`0x2`) enables serial keyboard input. `bin/run-ios12.sh` passes `serial=3` (OUTPUT|INPUT), so all console output should appear as plaintext on the serial console — the terminal that launched QEMU — via `-serial mon:stdio`.
+
+If you only see kernel-style `kprintf` messages on serial but no launchd/Bash output, the `serial` boot-arg is missing its OUTPUT bit; check `kern-cmd-args` in `bin/run-ios12.sh`. With `serial=3` the GTK framebuffer no longer updates with text; the serial console is the single source of truth.
+
+To capture a boot log while keeping the interactive console, turn on serial logging in the aio Settings page (menu option 13) and then run the VM; everything the guest prints is also written to `logs/serial.log` in the project root. As a one-off alternative, `./aio.sh run --log` logs to the same file and `./aio.sh run --log=/path/to/file.log` picks a different location. The console itself stays interactive; the log is a copy of the output stream (keystrokes are not recorded), truncated at each start.
+
 ## SSH: connection refused on port 2222
 
 This means no service accepted the host connection at that moment. The guest tunnel or Dropbear may not have started, or the guest may not have reached that boot stage.

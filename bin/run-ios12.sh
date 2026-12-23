@@ -8,6 +8,47 @@ DRIVER="${IOS12_BDEV_DRIVER:-$ROOT/xnu-qemu-arm64-tools-master/aleph_bdev_drv/bi
 ROOT_DISK="${IOS12_ROOT_DISK:-$ROOT/hfs.main}"
 DATA_DISK="${IOS12_DATA_DISK:-$ROOT/hfs.sec}"
 
+usage() {
+  cat <<USAGE
+Usage: $(basename "$0") [--log[=PATH]]
+
+Start the iOS 12.1 VM. The serial console stays interactive; --log adds a
+plaintext copy of everything the guest prints to PATH (default:
+logs/serial.log in the project root). The log file is truncated at each start.
+
+Options:
+  --log        Log serial console output to $ROOT/logs/serial.log
+  --log=PATH   Log serial console output to PATH
+  -h, --help   Show this help
+USAGE
+}
+
+SERIAL_LOG=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --log)
+      SERIAL_LOG="$ROOT/logs/serial.log"
+      ;;
+    --log=*)
+      SERIAL_LOG="${1#--log=}"
+      if [[ -z "$SERIAL_LOG" ]]; then
+        printf '%s\n' '--log requires a path (or use it without =PATH for the default).' >&2
+        exit 2
+      fi
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      printf 'Unknown argument: %s\n' "$1" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
+
 required=(
   "$QEMU"
   "$FIRMWARE/kernelcache.release.n66.out"
@@ -42,9 +83,27 @@ printf 'Checking the HFS+ disks after the previous guest run...\n'
 sudo fsck.hfsplus -p "$ROOT_DISK"
 sudo fsck.hfsplus -p "$DATA_DISK"
 
-exec "$QEMU" \
-  -machine "iPhone6splus-n66-s8000,kernel-filename=$FIRMWARE/kernelcache.release.n66.out,dtb-filename=$FIRMWARE/DeviceTree.n66ap.im4p.out,driver-filename=$DRIVER,qc-file-0-filename=$ROOT_DISK,qc-file-1-filename=$DATA_DISK,kern-cmd-args=debug=0x8 kextlog=0xfff cpus=1 rd=disk0 serial=2,xnu-ramfb=on" \
-  -cpu max \
-  -m 6G \
-  -display gtk \
-  -serial mon:stdio
+# serial=3 enables both serial console output (0x1) and serial keyboard input
+# (0x2), so all /dev/console output (launchd, Bash, kernel printf) is emitted
+# to the serial line as plaintext instead of only being drawn to the framebuffer.
+QEMU_ARGS=(
+  -machine "iPhone6splus-n66-s8000,kernel-filename=$FIRMWARE/kernelcache.release.n66.out,dtb-filename=$FIRMWARE/DeviceTree.n66ap.im4p.out,driver-filename=$DRIVER,qc-file-0-filename=$ROOT_DISK,qc-file-1-filename=$DATA_DISK,kern-cmd-args=debug=0x8 kextlog=0xfff cpus=1 rd=disk0 serial=3,xnu-ramfb=on"
+  -cpu max
+  -m 6G
+  -display gtk
+)
+
+if [[ -n "$SERIAL_LOG" ]]; then
+  # An explicit stdio chardev with mux=on and signal=off reproduces
+  # -serial mon:stdio (interactive console, Ctrl-A C monitor toggle, Ctrl-C
+  # delivered to the guest) while logfile= records every byte the guest prints
+  # (plus monitor output) into SERIAL_LOG. Keystrokes are not logged.
+  mkdir -p "$(dirname "$SERIAL_LOG")"
+  printf 'Serial console output is also logged to: %s\n' "$SERIAL_LOG"
+  exec "$QEMU" "${QEMU_ARGS[@]}" \
+    -chardev "stdio,id=ios12_serial,mux=on,signal=off,logfile=$SERIAL_LOG" \
+    -serial "chardev:ios12_serial" \
+    -monitor "chardev:ios12_serial"
+else
+  exec "$QEMU" "${QEMU_ARGS[@]}" -serial mon:stdio
+fi

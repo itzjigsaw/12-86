@@ -55,6 +55,12 @@ MENU
   │  [7] Patch existing disks     [8] Run VM                            │
   ╰────────────────────────────────────────────────────────────────────╯
 MENU
+  printf '%s' "$C_MAGENTA"
+  cat <<'MENU'
+  ╭──────────────────────────── SETTINGS ─────────────────────────────╮
+  │  [13] Settings (serial logging on/off)                            │
+  ╰────────────────────────────────────────────────────────────────────╯
+MENU
   printf '%s' "$C_YELLOW"
   cat <<'MENU'
   ╭──────────────────────────── MAINTENANCE ──────────────────────────╮
@@ -78,7 +84,8 @@ Commands:
   tunnel         Build the guest TCP tunnel and SSH host key
   prepare        Prepare guest tools and create the VM disks
   patch          Patch existing VM disks
-  run            Start the VM
+  run            Start the VM; serial logging follows the Settings toggle,
+                 and --log[=PATH] forces it on for a single run
   verify MAIN DATA SSH_ENABLED
   install        Build QEMU and prepare the VM
   cleanup        Preview generated files selected for cleanup
@@ -93,6 +100,41 @@ run_script() {
     *.py) python3 "$BIN/$script" "$@" ;;
     *) "$BIN/$script" "$@" ;;
   esac
+}
+
+settings_file() {
+  printf '%s\n' "$ROOT/.aio.conf"
+}
+
+get_setting() {
+  local key="$1" default="$2" value=""
+  if [[ -f "$(settings_file)" ]]; then
+    value="$(sed -n "s|^${key}=||p" "$(settings_file)" | tail -n1)"
+  fi
+  printf '%s' "${value:-$default}"
+}
+
+set_setting() {
+  local key="$1" value="$2" conf
+  conf="$(settings_file)"
+  touch "$conf"
+  if grep -q "^${key}=" "$conf"; then
+    sed -i "s|^${key}=.*|${key}=${value}|" "$conf"
+  else
+    printf '%s=%s\n' "$key" "$value" >> "$conf"
+  fi
+}
+
+# True when serial logging should be enabled for a run. Explicit --log /
+# --log=PATH arguments win; otherwise fall back to the stored setting.
+serial_log_wanted() {
+  local arg
+  for arg in "$@"; do
+    case "$arg" in
+      --log|--log=*) return 1 ;;
+    esac
+  done
+  [[ "$(get_setting SERIAL_LOG off)" == "on" ]]
 }
 
 install_all() {
@@ -130,7 +172,13 @@ menu() {
       5) run_script prepare-tcp-tunnel.sh || printf '\nTunnel build failed with status %s.\n' "$?" ;;
       6) run_script prepare-ios12-vm.sh || printf '\nVM preparation failed with status %s.\n' "$?" ;;
       7) run_script patch-ios12-vm.sh || printf '\nDisk patch failed with status %s.\n' "$?" ;;
-      8) run_script run-ios12.sh || printf '\nVM exited with status %s.\n' "$?" ;;
+      8)
+        if serial_log_wanted; then
+          run_script run-ios12.sh --log || printf '\nVM exited with status %s.\n' "$?"
+        else
+          run_script run-ios12.sh || printf '\nVM exited with status %s.\n' "$?"
+        fi
+        ;;
       9) install_all || printf '\nFull installation stopped with status %s.\n' "$?" ;;
       10)
         printf 'System disk mount path: '
@@ -150,6 +198,51 @@ menu() {
           run_script cleanup-ios12-vm.sh --apply || printf '\nCleanup stopped with status %s.\n' "$?"
         else
           printf 'Cleanup cancelled.\n'
+        fi
+        ;;
+      13) settings_menu ;;
+      0) return 0 ;;
+      *) printf 'Choose one of the listed numbers.\n' ;;
+    esac
+  done
+}
+
+print_settings_menu() {
+  local state toggle
+  if [[ "$(get_setting SERIAL_LOG off)" == "on" ]]; then
+    state='ON'
+    toggle='  [1] Turn serial logging OFF'
+  else
+    state='OFF'
+    toggle='  [1] Turn serial logging ON'
+  fi
+  printf '%s\n' "$C_MAGENTA"
+  printf '%s\n' '  ╭──────────────────────────── SETTINGS ─────────────────────────────╮'
+  printf '  │%-67s│\n' "  Serial console logging: $state"
+  printf '  │%-67s│\n' '  Log file: logs/serial.log (in the project root)'
+  printf '  │%-67s│\n' ''
+  printf '  │%-67s│\n' "$toggle"
+  printf '  │%-67s│\n' '  [0] Back'
+  printf '%s\n' '  ╰────────────────────────────────────────────────────────────────────╯'
+  printf '%s\n' "$C_RESET"
+}
+
+settings_menu() {
+  local choice
+  while true; do
+    print_settings_menu
+    printf 'Select an action: '
+    if ! IFS= read -r choice; then
+      return 0
+    fi
+    case "$choice" in
+      1)
+        if [[ "$(get_setting SERIAL_LOG off)" == "on" ]]; then
+          set_setting SERIAL_LOG off
+          printf '\nSerial logging disabled; Run VM will not write logs/serial.log.\n'
+        else
+          set_setting SERIAL_LOG on
+          printf '\nSerial logging enabled; Run VM will also log to logs/serial.log.\n'
         fi
         ;;
       0) return 0 ;;
@@ -173,7 +266,13 @@ case "$command_name" in
   tunnel) [[ "$#" -eq 0 ]] || { usage >&2; exit 2; }; run_script prepare-tcp-tunnel.sh ;;
   prepare) [[ "$#" -eq 0 ]] || { usage >&2; exit 2; }; run_script prepare-ios12-vm.sh ;;
   patch) [[ "$#" -eq 0 ]] || { usage >&2; exit 2; }; run_script patch-ios12-vm.sh ;;
-  run) [[ "$#" -eq 0 ]] || { usage >&2; exit 2; }; run_script run-ios12.sh ;;
+  run)
+    if serial_log_wanted "$@"; then
+      run_script run-ios12.sh --log "$@"
+    else
+      run_script run-ios12.sh "$@"
+    fi
+    ;;
   verify) [[ "$#" -eq 3 ]] || { usage >&2; exit 2; }; run_script verify-ios12-guest.py "$@" ;;
   install) [[ "$#" -eq 0 ]] || { usage >&2; exit 2; }; install_all ;;
   cleanup) [[ "$#" -eq 0 ]] || { usage >&2; exit 2; }; run_script cleanup-ios12-vm.sh ;;

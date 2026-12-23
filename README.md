@@ -20,12 +20,13 @@ Run the interactive project menu:
 ./aio.sh
 ```
 
-It can download missing inputs and sources, build QEMU, extract firmware, prepare the guest tools, prepare or patch the VM, verify mounted disks, run it, preview cleanup, or install everything. The full installation option downloads missing inputs, builds QEMU, and prepares the VM disks; it returns to the menu without launching the guest. The same actions are available as commands:
+It can download missing inputs and sources, build QEMU, extract firmware, prepare the guest tools, prepare or patch the VM, verify mounted disks, run it, preview cleanup, or install everything. The full installation option downloads missing inputs, builds QEMU, and prepares the VM disks; it returns to the menu without launching the guest. The Settings page (menu option 13) can turn on persistent serial logging so every Run VM also writes `logs/serial.log`. The same actions are available as commands:
 
 ```sh
 ./aio.sh install     # download missing inputs, build QEMU, then prepare the VM
 ./aio.sh download    # fetch the IPSW and pinned source trees when absent
 ./aio.sh run         # start the VM
+./aio.sh run --log   # start the VM and log all serial console output to logs/serial.log
 ./aio.sh cleanup     # preview generated files selected for removal
 ./aio.sh cleanup-apply
 ```
