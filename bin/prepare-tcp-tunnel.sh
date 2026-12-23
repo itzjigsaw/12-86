@@ -20,6 +20,8 @@ command -v ld64.lld >/dev/null 2>&1 || die "Install the LLVM lld package; ld64.l
 "$ROOT/bin/prepare-ldid.sh"
 [[ -x "$LDID" ]] || die "The project-local ldid signer is missing: $LDID"
 [[ -d "$TUNNEL_DIR/src" && -d "$QEMU_DIR/include" ]] || die "The Aleph TCP tunnel or QEMU source tree is missing."
+grep -q 'static int send_all(' "$TUNNEL_DIR/src/main.c" ||
+  die "The tools tree is missing patches/0002-tcp-tunnel-send-eagain-retry.patch (SSH EAGAIN-retry fix); run bin/download-required-files.sh or apply that patch first."
 
 mkdir -p "$CACHE"
 if [[ ! -d "$SDK_DIR" ]]; then

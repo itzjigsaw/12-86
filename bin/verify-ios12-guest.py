@@ -95,6 +95,21 @@ def verify(main: Path, data: Path, ssh_enabled: bool) -> None:
             == "/iosbinpack64/usr/local/bin/dropbear",
             "the Dropbear launchd job has the wrong executable",
         )
+        require(
+            dropbear_job.get("StandardErrorPath") == "/dev/console",
+            "the Dropbear launchd job does not log stderr to the console",
+        )
+        require(
+            tunnel_job.get("StandardErrorPath") == "/dev/console",
+            "the TCP tunnel launchd job does not log stderr to the console",
+        )
+        # Dropbear's RunAtLoad can win the race against mount_sec, so the main
+        # disk must carry a pre-mount copy of the host key at the -r path.
+        fallback_host_key = main / "private/var/dropbear/dropbear_rsa_host_key"
+        require(
+            fallback_host_key.is_file() and fallback_host_key.stat().st_size > 0,
+            "the pre-mount Dropbear host key fallback is missing",
+        )
 
     launchd = main / "sbin/launchd"
     backup = main / "sbin/launchd.ios12-qemu-original"

@@ -162,9 +162,16 @@ sudo rsync -aH --numeric-ids -- "$BINPACK/" "$MNT/iosbinpack64/"
 sudo test -x "$MNT/iosbinpack64/bin/bash" || die "The guest bash binary did not copy to hfs.main."
 sudo test -x "$MNT/iosbinpack64/usr/local/bin/dropbear" || die "The guest Dropbear binary did not copy to hfs.main."
 if (( SSH_READY )); then
-  sudo mkdir -p "$MNT/bin" "$DATA_MNT/dropbear"
+  sudo mkdir -p "$MNT/bin" "$DATA_MNT/dropbear" "$MNT/private/var/dropbear"
   sudo install -m 0755 "$ROOT/.cache/tunnel" "$MNT/bin/tunnel"
   sudo install -m 0600 -o 0 -g 0 "$ROOT/.cache/dropbear_rsa_host_key" "$DATA_MNT/dropbear/dropbear_rsa_host_key"
+  # Dropbear's RunAtLoad can start before mount_sec mounts disk1 at /private/var.
+  # Keep an identical copy of the host key in the main disk's pre-mount
+  # /private/var/dropbear so the first Dropbear start always finds a readable
+  # key; once disk1 is mounted it shadows this fallback and the data-disk copy
+  # is used thereafter. Without this, an early Dropbear exits with
+  # "No hostkeys available" (launchd: "Service exited with abnormal code: 1").
+  sudo install -m 0600 -o 0 -g 0 "$ROOT/.cache/dropbear_rsa_host_key" "$MNT/private/var/dropbear/dropbear_rsa_host_key"
 fi
 sudo tee "$MNT/System/Library/LaunchDaemons/bash.plist" >/dev/null <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -226,6 +233,10 @@ if (( SSH_READY )); then
   </array>
   <key>RunAtLoad</key>
   <true/>
+  <key>StandardErrorPath</key>
+  <string>/dev/console</string>
+  <key>StandardOutPath</key>
+  <string>/dev/console</string>
   <key>Umask</key>
   <integer>0</integer>
   <key>UserName</key>
@@ -262,6 +273,10 @@ PLIST
   </array>
   <key>RunAtLoad</key>
   <true/>
+  <key>StandardErrorPath</key>
+  <string>/dev/console</string>
+  <key>StandardOutPath</key>
+  <string>/dev/console</string>
   <key>Umask</key>
   <integer>0</integer>
   <key>UserName</key>

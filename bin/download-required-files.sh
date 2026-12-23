@@ -13,6 +13,7 @@ QEMU_COMMIT="2694993f9281a8678d519704c3cd29d4c9d39415"
 TOOLS_COMMIT="92fd8db223d48b57724605b1cb5d6d691f10d69d"
 XNU_TAG="xnu-4903.221.2"
 QEMU_PATCH="$ROOT/patches/0001-linux-guest-socket-compat.patch"
+TOOLS_PATCH="$ROOT/patches/0002-tcp-tunnel-send-eagain-retry.patch"
 SOURCE_STAGE=""
 
 die() {
@@ -83,7 +84,14 @@ fi
 if [[ -e "$TOOLS_DIR" ]]; then
   [[ -d "$TOOLS_DIR/aleph_bdev_drv" && -f "$TOOLS_DIR/aleph_bdev_drv/Makefile" ]] ||
     die "Aleph tools source path exists but is incomplete: $TOOLS_DIR"
-  printf '==> Keeping existing Aleph tools source tree: %s\n' "$TOOLS_DIR"
+  [[ -s "$TOOLS_PATCH" ]] || die "The tracked tools patch is missing: $TOOLS_PATCH"
+  if git -C "$TOOLS_DIR" apply --reverse --check "$TOOLS_PATCH" 2>/dev/null; then
+    printf '==> Keeping existing Aleph tools source tree: %s\n' "$TOOLS_DIR"
+  else
+    printf '==> Applying TCP tunnel patch to existing Aleph tools source tree\n'
+    git -C "$TOOLS_DIR" apply "$TOOLS_PATCH" ||
+      die "Could not apply $TOOLS_PATCH to $TOOLS_DIR; the tree may have local changes."
+  fi
 else
   need_tools=1
 fi
@@ -109,11 +117,13 @@ if (( need_qemu || need_tools || need_xnu )); then
     git -C "$SOURCE_STAGE/qemu" apply "$QEMU_PATCH"
   fi
   if (( need_tools )); then
+    [[ -s "$TOOLS_PATCH" ]] || die "The tracked tools patch is missing: $TOOLS_PATCH"
     printf '==> Fetching pinned Aleph QEMU tools source\n'
     git init -q "$SOURCE_STAGE/tools"
     git -C "$SOURCE_STAGE/tools" remote add origin https://github.com/alephsecurity/xnu-qemu-arm64-tools.git
     git -C "$SOURCE_STAGE/tools" fetch --depth 1 origin "$TOOLS_COMMIT"
     git -C "$SOURCE_STAGE/tools" checkout --detach FETCH_HEAD
+    git -C "$SOURCE_STAGE/tools" apply "$TOOLS_PATCH"
   fi
   if (( need_xnu )); then
     printf '==> Fetching Apple XNU headers at %s\n' "$XNU_TAG"
