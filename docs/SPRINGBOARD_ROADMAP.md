@@ -194,7 +194,7 @@ a SEP on the same die. The device tree describes it at `/arm-io/sep`
 (`compatible=iop,s8000`, `device_type=sep`, reg `0xda00000` →
 `0x20DA00000` with the arm-io base, IRQs 98–101 via AIC phandle `0x10`)
 with child nub `/arm-io/sep/iop-sep-nub` (`iop-nub,sep`) (DTB inventory,
-`NOTES-springboard-investigation.md`). The SEP runs its own OS (SEPOS),
+`notes/NOTES-springboard-investigation.md`). The SEP runs its own OS (SEPOS),
 exposes an A7IOP-V2-style mailbox API, and owns: the device keybag /
 data-protection class keys, the pairing-identity key used by
 lockdownd/usbmuxd trust, the AP nonce used for Apple device registration,
@@ -326,7 +326,7 @@ some are effectively impossible without a real or near-real SEP.
 ## 5. GPU and graphics requirements
 
 Source: Popper GPU/graphics investigation (final report 2026-12-24; full
-text preserved in `NOTES-springboard-investigation.md`), with the display/GPU
+text preserved in `notes/NOTES-springboard-investigation.md`), with the display/GPU
 device-tree windows re-parsed directly from
 `firmware/DeviceTree.n66ap.im4p.out` this session (authoritative numbers
 below supersede the approximate list in the raw report). eShard Parts 1–2
@@ -530,7 +530,7 @@ brightness control is ever wanted, Inferno's `s8000_create_backlight()`
 ## 6. Touchscreen and input requirements
 
 Source: Feynman touch investigation (final report 2026-12-24; full text
-preserved in `NOTES-springboard-investigation.md`).
+preserved in `notes/NOTES-springboard-investigation.md`).
 
 ### 6.1 Hardware identity [C]
 
@@ -812,7 +812,7 @@ and stable daemons. The roadmap tiers (§11) follow this distinction.
 ## 8. External projects and prior art
 
 Source: Noether prior-art survey (final report 2026-12-24; full text preserved
-in `NOTES-springboard-investigation.md`), plus the SEP/userspace/GPU/touch
+in `notes/NOTES-springboard-investigation.md`), plus the SEP/userspace/GPU/touch
 agents' external findings. Every URL below was fetched and verified this
 investigation (2026-12-24); the verification table is §8.4. "Verified" means
 the actual page/file was fetched, not a search snippet.
@@ -1055,7 +1055,7 @@ ifixit.com teardown 48171; Wikipedia Apple A9 (GT7600 grep).
 ## 9. Hardware and software architecture requirements
 
 Source: Kierkegaard board audit (final report 2026-12-24; full text
-preserved in `NOTES-springboard-investigation.md`). File:line references
+preserved in `notes/NOTES-springboard-investigation.md`). File:line references
 are to `xnu-qemu-arm64-master/` unless noted.
 
 ### 9.1 Board architecture [C]
