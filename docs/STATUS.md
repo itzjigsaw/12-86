@@ -22,6 +22,9 @@ Snapshot date: 2026-12-23.
 - Some guest boots freeze during startup before reaching the shell. The cause and point of failure are not known.
 - The guest has no SEP model, SEPProcessing cannot start, and SEP-dependent startup messages continue.
 - There is no Apple GPU or touchscreen model, so the project does not currently provide a usable SpringBoard UI.
+- A full evidence-backed investigation and implementation roadmap for
+  SpringBoard is complete (research/planning only; no implementation):
+  [SPRINGBOARD_ROADMAP.md](SPRINGBOARD_ROADMAP.md) (final, 2026-12-24).
 - The guest's manual `/bin/tunnel -d 2223:127.0.0.1:22` attempt returned `bind failed 97`. The launchd-managed tunnel on host port 2222 is the configured connection path.
 
 ## Resolved since the 2026-12-21 snapshot

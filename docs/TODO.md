@@ -16,6 +16,10 @@
 
 ## 3. Decide the SpringBoard scope
 
+- Research status: a full evidence-backed investigation is captured in
+  [SPRINGBOARD_ROADMAP.md](SPRINGBOARD_ROADMAP.md) (final, 2026-12-24) —
+  milestones M0–M7, dependency graph, tiered acceptance criteria, and
+  per-milestone difficulty.
 - Treat SEP, graphics, and touch input as hardware emulation work.
 - Identify the exact guest services and device interfaces required before attempting to launch SpringBoard.
 - Decide whether to extend this QEMU board with device models or keep 12*86 scoped to the existing Aleph shell/text target.
