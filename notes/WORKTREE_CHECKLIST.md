@@ -109,3 +109,29 @@ Key technical anchors (details in `docs/SPRINGBOARD_ROADMAP.md` + `NOTES-springb
   read-from only, for symlinks).
 - User runs git manually (fish shell — single-line `git commit -m`, never heredocs).
 - Save findings incrementally to md files (this file + roadmap/NOTES).
+
+## M1 status (2026-12-24/25, goal session)
+
+- M1 (Guest Image Integrity) implemented + validated on branch `springboard`
+  (base `b0a7b9a`). Full details, evidence, and repro:
+  `notes/NOTES-M1-implementation.md`; artifacts under `logs/m1-analysis/`
+  (logs/ is gitignored — referenced by path, same policy as M0).
+- Changed/added: `bin/prepare-ios12-vm.sh` (containers/Bundle/Application +
+  APFS_ROOT passed to verifier), `bin/run-ios12.sh` (clock-sync hook,
+  IOS12_CLOCK_SYNC), `bin/verify-ios12-guest.py` (source-integrity audit +
+  M1 checks), NEW `bin/sync-guest-clock.sh`, NEW
+  `bin/verify-ios12-runtime.sh`, NEW `notes/NOTES-M1-implementation.md`.
+- Environment facts learned (reproduction aids):
+  - apfs-fuse works unprivileged AND inside a privileged alpine container
+    (`apk add apfs-fuse`; /dev/fuse; firmware raw reachable at /w/firmware).
+  - Full host-side verify in one command:
+    `PYTHONPATH=bin python3 bin/verify-ios12-guest.py <main> <sec> 1 <apfs-root>`.
+  - Guest tooling: dropbear PATH is /usr/bin:/bin with NO ls/cat/awk; use
+    /iosbinpack64/bin/{ls,cat,date,launchctl}; ownership via `ls -nd`.
+  - `launchctl list` in the guest must be backgrounded with a DONE marker on
+    a per-run unique path (stale runs otherwise poison the poll); enumeration
+    took minutes during early M0 boots, <15 s on a settled M1 boot.
+  - Headless boot: fsck both disks as user, then run-ios12.sh's QEMU args
+    directly (sudo fsck aborts the script); keep the stdio chardev alive with
+    a fifo writer (avoid `pkill -f` patterns that match your own shell).
+- VM state after M1: stopped, port 2222 free, both disks fsck rc=0.

@@ -83,6 +83,16 @@ printf 'Checking the HFS+ disks after the previous guest run...\n'
 sudo fsck.hfsplus -p "$ROOT_DISK"
 sudo fsck.hfsplus -p "$DATA_DISK"
 
+# M1: best-effort guest clock synchronization. The iOS 12.1 device tree has
+# no RTC node, so every fresh boot starts at Jan 1 1970 (see
+# notes/NOTES-M1-implementation.md §C1). Launch the one-shot SSH sync in the
+# background; it is a no-op when the guest clock is already valid and never
+# touches it. Results land in logs/clock-sync.log. Disable with
+# IOS12_CLOCK_SYNC=0; tune the port-wait with IOS12_CLOCK_SYNC_WAIT.
+if [[ "${IOS12_CLOCK_SYNC:-1}" != "0" ]]; then
+  ( "$ROOT/bin/sync-guest-clock.sh" >/dev/null 2>&1 & )
+fi
+
 # serial=3 enables both serial console output (0x1) and serial keyboard input
 # (0x2), so all /dev/console output (launchd, Bash, kernel printf) is emitted
 # to the serial line as plaintext instead of only being drawn to the framebuffer.

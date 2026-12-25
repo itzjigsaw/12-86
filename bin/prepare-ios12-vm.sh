@@ -168,10 +168,18 @@ say "Copying iOS system files and separating /private/var"
 sudo rsync -aHAS --numeric-ids -- "$APFS_ROOT/" "$MAIN_MNT/"
 sudo rsync -aHAS --numeric-ids -- "$APFS_ROOT/private/var/" "$DATA_MNT/"
 sudo find "$MAIN_MNT/private/var" -mindepth 1 -delete
+# The rsync above preserves Apple's full /private/var skeleton (db/, mobile/,
+# root/, installd/, networkd/, preferences/, Keychains/, ...). These mkdirs are
+# idempotent insurance for paths that skeleton may lack. M1 audit (notes/
+# NOTES-M1-implementation.md §B1-B2): the only required dir Apple's skeleton
+# does NOT ship is containers/Bundle/Application — the installd app-install
+# target. Create it root:root 0755, matching the runtime-created containers/
+# Bundle observed on real boots.
 sudo mkdir -p \
   "$DATA_MNT/tmp" \
   "$DATA_MNT/run" \
-  "$DATA_MNT/mobile/Library/Caches"
+  "$DATA_MNT/mobile/Library/Caches" \
+  "$DATA_MNT/containers/Bundle/Application"
 sudo chmod 1777 "$DATA_MNT/tmp"
 sudo chown 0:0 "$DATA_MNT/run"
 sudo chmod 0755 "$DATA_MNT/run"
@@ -179,6 +187,14 @@ sudo chown 501:501 \
   "$DATA_MNT/mobile" \
   "$DATA_MNT/mobile/Library" \
   "$DATA_MNT/mobile/Library/Caches"
+sudo chown 0:0 \
+  "$DATA_MNT/containers" \
+  "$DATA_MNT/containers/Bundle" \
+  "$DATA_MNT/containers/Bundle/Application"
+sudo chmod 0755 \
+  "$DATA_MNT/containers" \
+  "$DATA_MNT/containers/Bundle" \
+  "$DATA_MNT/containers/Bundle/Application"
 if sudo test -L "$MAIN_MNT/tmp"; then
   TMP_TARGET="$(sudo readlink -- "$MAIN_MNT/tmp")"
   case "$TMP_TARGET" in
@@ -394,7 +410,7 @@ fi
 if ! sudo test -s "$SEP_BINARY"; then
   say "SEPProcessing is not present in this firmware image; its launchd service cannot start."
 fi
-for required_dir in tmp run mobile/Library/Caches; do
+for required_dir in tmp run mobile/Library/Caches containers/Bundle/Application; do
   sudo test -d "$DATA_MNT/$required_dir" || die "The /private/var/$required_dir directory was not created on the data disk."
 done
 say "System path links and data-disk directories"
@@ -439,7 +455,10 @@ sudo tee "$MAIN_MNT/System/Library/LaunchDaemons/mount_sec.plist" >/dev/null <<'
 </dict>
 </plist>
 PLIST
-sudo env PYTHONPATH="$ROOT/bin" python3 "$ROOT/bin/verify-ios12-guest.py" "$MAIN_MNT" "$DATA_MNT" "$SSH_READY"
+# M1: pass the APFS source root so the verifier also runs the source-integrity
+# audit (every IPSW path must exist on the prepared disks; catches restore-
+# pipeline copy losses — roadmap risk R4).
+sudo env PYTHONPATH="$ROOT/bin" python3 "$ROOT/bin/verify-ios12-guest.py" "$MAIN_MNT" "$DATA_MNT" "$SSH_READY" "$APFS_ROOT"
 
 sudo umount "$DATA_MNT"
 sudo umount "$MAIN_MNT"
